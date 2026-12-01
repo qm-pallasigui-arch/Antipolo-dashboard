@@ -5,7 +5,7 @@ description = "Monthly ICD-10 consultation dashboard with Prophet + XGBoost arch
 requires-python = ">=3.12"
 dependencies = [
     "dash==4.4.1",
-    "plotly==7.0.0",
+    "plotly==7.2.0",
     "pandas==3.0.5",
     "numpy==2.5.2",
     "openpyxl==3.1.5",
