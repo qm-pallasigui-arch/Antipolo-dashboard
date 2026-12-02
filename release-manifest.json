@@ -41,9 +41,10 @@
   "dashboard/monthly/store.py": "f63973745b7866e14fe2a78b9c1477df693fd095777f18251c791fc765145de6",
   "dashboard/monthly/ui.py": "c16336b9661299341b80f09614ce44f75f3b72bfeb33f0bab588820e7506ffbb",
   "dashboard/monthly/views.py": "2ec187bbdea94f16064ea6cdf92a11e0a3eac7173db8ff08dfb03b5dbe0c8d70",
+  "dashboard/monthly/web_runtime.py": "a2645d55d37aae20d919b5942baeed9f0a9650c291fe91dc72126d7c4f7648cb",
   "dashboard/monthly/worker.py": "f2b6b3e311ebe4b1772d781e446e9ff0bce21aef547a20c981b92597a98a839c",
   "Dockerfile": "3887a056eefef2e39f2d3e8b68eba51a7d495e668fdc0561305e5ce61e5494b2",
   "requirements-forecast.txt": "4410d5cea38433b6990598dc5c23f245c58d9f1d992fec22b27a5adbdbfd6df9",
   "requirements.txt": "061f65191dbe953454a67ed9d35af9a0da5c363af053e914e644f0db321cb940",
-  "render.yaml": "85415d1502b53510d7325685c774d07e769afc90f6170ebdbc007beb4f6bbd52"
+  "render.yaml": "8a9a704749ea1abce3e3de624effc1b98553e1ae7d5e11c7fbe97af7bdd8054a"
 }
