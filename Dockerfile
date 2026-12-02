@@ -11,11 +11,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm 
 COPY requirements.txt requirements-forecast.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+# Copy only runtime sources, never local accounts, uploads or deployment secrets.
+COPY app.py ./
+COPY dashboard/ ./dashboard/
 
 ENV PORT=8050
 ENV PROTOTYPE_MODE=true
 ENV MPLCONFIGDIR=/tmp/antipolo-matplotlib
+ENV PYTHONUNBUFFERED=1
 EXPOSE 8050
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

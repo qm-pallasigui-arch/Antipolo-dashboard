@@ -1,0 +1,12 @@
+{
+  "serviceName": "antipolo-dashboard",
+  "power": "medium",
+  "scale": 1,
+  "tags": [
+    {"key": "Project", "value": "Antipolo-dashboard"},
+    {"key": "Release", "value": "provisional"}
+  ],
+  "privateRegistryAccess": {
+    "ecrImagePullerRole": {"isActive": true}
+  }
+}

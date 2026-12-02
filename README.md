@@ -1,6 +1,6 @@
 # Antipolo monthly ICD-10 consultation dashboard
 
-The finalized model family is **Prophet + XGBoost**. The application now executes a clearly labeled **provisional prototype** using the activated canonical dataset. Prophet is the base forecast and baseline comparator; XGBoost is the only residual learner. Final thesis evaluation remains blocked until Chapter 3 settings are approved.
+The finalized model family is **Prophet + XGBoost**. The application now executes a clearly labeled **provisional prototype** using the activated canonical dataset. Prophet is the base forecast and baseline comparator; XGBoost is the only residual learner. The supplied Chapter 3 finalization capture establishes the twelve-month horizon and MAE/RMSE/MASE metrics but explicitly leaves ten analytical decisions open. See the [Chapter 3 reconciliation](THESIS_READINESS.md) before implementing or describing final thesis results.
 
 ## Run
 
@@ -23,7 +23,7 @@ All seven candidates undergo data-quality assessment and modeling using their av
 
 `PROTOTYPE_MODE=true` by default. In Forecasting, choose **Generate forecasts and rankings**. The batch assesses all seven candidates and passes every block to the fixed hybrid workflow. Every run stores `is_prototype=true`, `methodology_status=provisional`, the configuration snapshot/hash, dataset signature and run/group IDs. The Dashboard, Forecasting, Model Performance, Reports and Notifications distinguish prototype results.
 
-Forecast progress is stored server-side and refreshed every two seconds, including after a page refresh or in another tab. A database lock permits one active batch for a dataset, mode, model version and configuration. The status shows processed/completed/failed counts, current group, elapsed time and a batch reference. Partial failures use warning styling. Forecast dates refer to the dataset endpoint, not today's date; earlier rankings are labeled when a newer batch has not replaced them.
+Forecast progress is stored server-side and refreshed every two seconds while queued, running or cancelling. Idle tabs check every ten seconds; local actions and page navigation refresh status immediately. An already-open idle tab discovers another session's new batch on its next check, then uses two-second updates (background browser throttling may delay timers). A database lock permits one active batch for a dataset, mode, model version and configuration. The status shows processed/completed/failed counts, current group, elapsed time and a batch reference. Partial failures use warning styling. Forecast dates refer to the dataset endpoint, not today's date; earlier rankings are labeled when a newer batch has not replaced them.
 
 Generation requests persist a queued batch and return immediately. A separate worker claims one queued batch at a time per database and supervises an isolated model process. `python app.py` and `run.bat` start the local worker automatically; direct WSGI launches require a separate `python -m dashboard.monthly.worker` process with the same database, schema and model configuration. The Docker launcher starts both services; Procfile deployments must enable both web and worker processes. A missing worker leaves an honest queued status, never a fabricated success.
 
@@ -43,7 +43,7 @@ No failed component silently substitutes another algorithm. Statuses include hyb
 
 Without a cloud connection, local development uses `.monthly/state.sqlite3` (`MONTHLY_DB` overrides it). Set `MONTHLY_DATABASE_URL` to a Supabase PostgreSQL direct/session-pooler connection string to route **all structured application persistence** through the PostgreSQL boundary. It requires SSL and uses a private schema, default `antipolo_app`; set `MONTHLY_SECRET_KEY` for cloud sessions. A failed configured cloud connection never falls back silently to SQLite.
 
-AWS is the intended hosting environment. The Docker image includes the model and database dependencies. Cloud deployment and live Supabase verification have not been performed without a configured target. See [migration/deployment](docs/SUPABASE_MIGRATION.md). Existing local records are not automatically migrated or deleted.
+The interim release targets **Render Free for the website, Supabase Free for persistence, and the owner's computer for the forecast worker**. AWS hosting is deferred to preserve credits; its prepared configuration remains available for the later move. On 1 December, all 313 local rows across 14 tables were copied and verified in Supabase, including existing accounts, datasets and saved results. The original SQLite source and recovery backups are preserved. The restricted runtime connection and application smoke checks pass; Render publication and live hosting acceptance remain pending. See [migration/deployment](docs/SUPABASE_MIGRATION.md) for the Render blueprint, private configuration and local worker commands. Final research settings can follow this clearly labeled provisional release. No separate Linux setup is required. Avoid divergent local and cloud writes after the snapshot.
 
 ## Verification and provenance
 

@@ -21,7 +21,8 @@ from .views import trend_chart as trend_chart  # Compatibility export for existi
 
 __all__ = ['install', 'page_content', 'trend_chart']
 
-
+BATCH_ACTIVE_POLL_MS = 2000
+BATCH_IDLE_POLL_MS = 10000
 
 
 def install(app, store=None, service=None):
@@ -35,7 +36,7 @@ def install(app, store=None, service=None):
     app.layout = application_shell([
         dcc.Location(id='m-location', refresh=False), dcc.Store(id='m-display-options', data={'horizon': 12, 'history': 'recent'}), dcc.Store(id='m-revision', data=0), dcc.Store(id='m-server-state'), dcc.Store(id='m-pending-choice'), dcc.Download(id='m-download'),
         dcc.Interval(id='m-poll', interval=30000),
-        dcc.Interval(id='m-batch-poll', interval=2000), dcc.Store(id='m-batch-state'),
+        dcc.Interval(id='m-batch-poll', interval=BATCH_IDLE_POLL_MS), dcc.Store(id='m-batch-state'),
         dcc.Input(id='m-page', value='Dashboard', type='hidden'),
         html.Div([html.Div(id='m-heading'),
             html.Div([html.Label('Selected disease group', htmlFor='m-block'),
@@ -76,16 +77,21 @@ def install(app, store=None, service=None):
         dcc.Loading(html.Div(html.Div(chart_controls(), hidden=True), id='m-content'), type='circle', delay_show=200)], id='m-secondary-layout')])
 
     @app.callback(Output('m-generation-summary', 'children'), Output('m-generation-elapsed', 'children'), Output('m-run-fieldset', 'disabled'),
-                  Output('m-batch-state', 'data'), Output('m-stop-button', 'disabled'), Input('m-batch-poll', 'n_intervals'),
+                  Output('m-batch-state', 'data'), Output('m-stop-button', 'disabled'), Output('m-batch-poll', 'interval'),
+                  Input('m-batch-poll', 'n_intervals'), Input('m-revision', 'data'),
+                  Input('m-stop-feedback', 'children'), Input('m-page', 'value'),
                   State('m-batch-state', 'data'))
-    def batch_progress(_, previous):
+    def batch_progress(_, revision, stop_feedback, page, previous):
         user = current_user()
         with store.connect() as db:
             active = db.execute("SELECT signature FROM datasets WHERE state='active'").fetchone()
         batch = BatchRepository(store).latest(active[0]) if active else None
         if not batch:
-            return '', '', False, None if previous else no_update, True
+            return '', '', False, None if previous else no_update, True, BATCH_IDLE_POLL_MS
         running = batch['status'] in ACTIVE_STATUSES
+        # Other tabs discover a new attempt within ten seconds; local actions and
+        # navigation refresh immediately. Keep fast feedback throughout cancellation.
+        interval = BATCH_ACTIVE_POLL_MS if running else BATCH_IDLE_POLL_MS
         stop_disabled = user['role'] != 'admin' or batch['status'] not in ('queued', 'running')
         elapsed = max(0, int((time.time() if running else batch.get('finished', time.time())) - batch['started']))
         text = f"{batch['completed']} of 7 groups processed; {batch['successes']} completed, {len(batch['failures'])} failed. "
@@ -101,7 +107,7 @@ def install(app, store=None, service=None):
         token = [batch['id'], batch['status'], batch['completed'], batch['current'],
                  batch['successes'], batch['failures'], batch.get('error', '')]
         if token == previous:
-            return no_update, f'Elapsed: {elapsed}s', running, no_update, stop_disabled
+            return no_update, f'Elapsed: {elapsed}s' if running else no_update, running, no_update, stop_disabled, interval
         if not running and batch['completed'] == 7:
             from .repositories.ranking_repository import RankingRepository
             ranking = RankingRepository(store).latest(active[0])
@@ -118,7 +124,7 @@ def install(app, store=None, service=None):
             html.P('Recent batches for this dataset and configuration (up to 20; all records retained).'),
             table([{'batch': b['id'], 'status': b['status'], 'processed': b['completed'],
                     'completed': b['successes'], 'failed': len(b['failures'])} for b in history])]))
-        return children, f'Elapsed: {elapsed}s', running, token, stop_disabled
+        return children, f'Elapsed: {elapsed}s', running, token, stop_disabled, interval
 
     @app.callback(Output('m-stop', 'displayed'), Output('m-stop-target', 'data'),
                   Input('m-stop-button', 'n_clicks'), prevent_initial_call=True)

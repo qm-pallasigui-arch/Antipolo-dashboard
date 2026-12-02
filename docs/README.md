@@ -2,7 +2,7 @@
 
 - [Setup and behavior](../README.md)
 - [Architecture](../ARCHITECTURE.md)
-- [Implementation methodology status](../THESIS_READINESS.md)
+- [Chapter 3 reconciliation and methodology readiness](../THESIS_READINESS.md)
 - [Data dictionary](MONTHLY_DATA_DICTIONARY.md)
 - [UI components](MONTHLY_UI_COMPONENTS.md)
 - [Supabase migration plan](SUPABASE_MIGRATION.md)
@@ -10,7 +10,9 @@
 - [Thesis audit, evidence and listing tools](thesis-program-listings/README.md)
 - [Historical archive and recovery instructions](../archive/README.md)
 
-These documents cover the current seven-candidate Prophet + XGBoost prototype. Final thesis settings still require methodology approval. Superseded handoffs, old documentation trees and legacy implementations are compressed into one archive rather than mixed with current guidance.
+These documents cover the current seven-candidate Prophet + XGBoost prototype. The supplied Chapter 3 finalization capture leaves ten analytical choices open; the reconciliation above distinguishes them from settled source semantics, model family, twelve-month horizon and MAE/RMSE/MASE metrics. Superseded handoffs, old documentation trees and legacy implementations are compressed into one archive rather than mixed with current guidance.
+
+**Current priority:** publish the provisional website on Render Free, keep persistence in Supabase Free, and run the forecast worker on the owner's computer. On 1 December, 313 rows across 14 tables were copied and verified, preserving local data and backups; all 18 cloud acceptance tests passed. The restricted runtime credential is saved privately and verified. AWS hosting is deferred to preserve credits; retain the prepared Sydney configuration for the later move. Supabase is verified on Free: **Antipolo-dashboard** is the organization, and project `vhmxfxbodhqrbaeumlxi` is in Tokyo. Render/GitHub access and live hosting acceptance remain pending. The reported 500 MB build limit came from Vercel; use the prepared Render Docker service. High guidance is the saved deployment preference. Follow [the first-release runbook](SUPABASE_MIGRATION.md); remaining Chapter 3 methodology work follows the provisional launch instead of blocking it. Keep prototype labeling before claiming a successful release.
 
 The root `AGENTS.md` and `CLAUDE.md` contain development-assistant instructions. They are not application dependencies, but should remain available to the tools used on this project.
 
@@ -24,8 +26,8 @@ The forecast reliability sprint adds batch locking, persisted progress, interrup
 |---|---|---|
 | 1 | Accessibility and interaction | Implemented targeted focus, progress-announcement stability, control contrast and long-error fixes on November 16; 69 tests and the full browser regression pass. Manual screen-reader acceptance and exhaustive traversal remain open; see the UI sprint record. |
 | 2 | Durable forecast execution | Implemented November 16: database queue, separate supervised model process, confirmed cancellation, retained batch history and local/container launch wiring. Local lifecycle and browser verification pass; Linux container and PostgreSQL acceptance carry into Sprint 3. |
-| 3 | Performance and deployment | Measure progress-poll load, adapt polling when idle and verify concurrency/recovery against a dedicated PostgreSQL test database. Test the threaded Gunicorn container and backup/restore before deployment. Current local checks do not establish cloud readiness. |
-| 4 | Research handoff | Regenerate source listings and verification evidence after implementation stabilizes. Review Chapter 3 choices with the owner before changing model parameters, splits, residual methodology or uncertainty estimates. |
+| 3 | Performance and deployment | Idle polling adaptation and local load measurements implemented November 29; dedicated PostgreSQL queue contracts prepared. Supabase/AWS execution, restart/recovery and staging backup/restore acceptance are deferred while cloud environments are unavailable. No separate Linux setup workstream. |
+| 4 | Research handoff | Chapter 3 capture reconciled November 29; its synchronous-web execution note is outdated and ten analytical choices remain open. Obtain explicit approval before implementing final methodology; regenerate source listings and evidence after stabilization. |
 
 These are proposed follow-up sprints, not authorization to change methodology, add dependencies or deploy.
 
@@ -67,11 +69,11 @@ Phase 4 acceptance is already recorded in the UI document: before/after captures
 ### Remaining implementation and decision gaps
 
 - **Durable jobs:** implemented by the November 16 continuation below. The supervisor stops model descendants, and new batch history is retained separately from the current slot. Previously overwritten legacy batch records cannot be reconstructed. Interrupted work requires an explicit rerun; no partial batch is silently resumed.
-- **Polling and cloud:** `ui.py` mounts a fixed two-second batch interval and a separate thirty-second state interval. Idle polling adaptation and poll-load measurement remain roadmap work. PostgreSQL concurrency/recovery, container execution, backup/restore, migration and AWS deployment remain unverified by the latest local audit. The opt-in Supabase persistence test does not by itself cover all concurrency/recovery acceptance criteria.
+- **Polling and cloud:** `ui.py` now uses ten-second idle batch polling and two-second active polling; the separate thirty-second state interval is unchanged. Local polling measurements and adaptation were implemented November 29. PostgreSQL concurrency/recovery, container execution, backup/restore, migration and AWS deployment remain unverified. The opt-in Supabase persistence test does not by itself cover all concurrency/recovery acceptance criteria.
 - **Accessibility:** November 16 checks add navigation-heading focus, stable progress notices across timer updates, nine chart/control/notice contrast measurements and long mobile error wrapping. Manual screen-reader behavior, exhaustive keyboard traversal and physical-device/cross-browser checks remain open. This is not full accessibility certification.
 - **Security reconciliation:** the owner explicitly authorized fixing self-demotion/self-disable with Phase 5. The server now rejects these self-account changes even with another administrator; other administrators retain existing account-management permissions. Forced-first-login password change remains unsupported and outside this scope.
 - **Earlier partial UI items:** original screenshot/run identification (F1), comprehensive advanced-diagnostic wording review (X2), and historical notifications without run references (N1) remain documented limitations. Do not invent a source run or backfill guessed group membership.
-- **Research:** Chapter 3 approval is still required for gap treatment, residual methodology, features/lags, tuning, clipping/shrinkage, evaluation design, metrics/scaling and uncertainty. Do not change these while cleaning up code or layouts.
+- **Research:** The [Chapter 3 reconciliation](../THESIS_READINESS.md) lists all ten pending approvals, including treatment of unavailable evaluation. Source null/zero/date semantics, model family, horizon and MAE/RMSE/MASE metric names are established. Modeling gaps, residual construction/features, configuration/tuning, correction rules, evaluation windows, MASE scaling and uncertainty remain provisional. Do not change these while cleaning up code or layouts.
 - **Unused-code candidates:** alternate `fit_predict` functions in both model modules and `ForecastService.generate_forecast` have no repository callers found in the preceding audit. `validate_error_rows` is test-only, not an active training safeguard. `Store.latest_forecast` retains an explicit archive-access test contract. Review compatibility before removal; decorated routes/callbacks are not dead code.
 
 ### Evidence reconciliation and immediate checks
@@ -97,3 +99,47 @@ Fresh evidence is in `.artifacts/durable-sprint/`: the full suite passed **81 te
 **Next: Sprint 3, Performance and deployment.** Follow the ordered acceptance checklist in [Supabase/AWS guidance](SUPABASE_MIGRATION.md): measure browser/worker polling, adapt idle polling, test PostgreSQL concurrency/recovery, verify Linux container signals/process cleanup, then stage a backup/restore drill. Docker is not available in the current shell and no dedicated PostgreSQL test URL was used. Prepare or request those environments when needed; do not treat local SQLite tests as cloud acceptance. No deployment, production migration, commit or push was performed.
 
 Carry forward the manual screen-reader check, research-methodology approvals and existing provenance limitations. Keep explanations concise unless the owner asks for detail.
+
+### Sprint 3 continuation - 29 November 2026
+
+Local polling work is implemented and verified. Batch polling slows to ten seconds when idle and returns to two seconds while queued/running/cancelling. Local action completion, cancellation feedback and navigation refresh progress immediately; unchanged notices preserve focus and terminal timers stop updating. The thirty-second general state interval and worker supervision cadence remain unchanged.
+
+Fresh verification: **88 pytest tests passed, 7 PostgreSQL cases skipped**, with seven existing Dash DataTable deprecation warnings. The full `tests/browser_monthly.py` regression passed with real synthetic forecasts and no browser errors. The updated performance browser check passed: two idle requests in 22.01 seconds, three active requests in 6.5 seconds, and another session's submission discovered in 7.048 seconds. It also checked cancellation, return to idle cadence and retained disclosure focus. The benchmark's obsolete pre-sidebar navigation selectors were repaired before its passing run. Routine evidence is in `.artifacts/performance-sprint/`: `pytest-full.log`, `browser.log`, `browser-performance.json`, `browser-performance.log`, `polling-before.json` and `polling-after.json`.
+
+`tests/test_postgres_batches.py` prepares queue concurrency/recovery contracts in random disposable schemas and exercises the same scenarios locally with SQLite. Reopened-store tests are not claims of actual container restarts. No dedicated test URL, Docker/Podman runtime or PostgreSQL client tools were available. **Sprint 3 remains partially complete:** live PostgreSQL load/concurrency acceptance, Linux container execution/signals, actual process-restart acceptance and the staging backup/restore drill remain. Follow [the updated operational checklist](SUPABASE_MIGRATION.md). No dependencies, model methodology or production data changed; nothing was committed or deployed.
+
+Design Rationale: Nielsen's system-status principle preserves fast active progress and immediate local feedback; control and recovery retains cancellation and keyboard/disclosure focus; Doherty threshold retains the existing loading states for actions. Existing progress notices, disclosures, controls, CSS tokens and Plotly configuration are reused. Open design questions: none; manual accessibility acceptance remains separate.
+
+### Chapter 3 and deployment reconciliation - 29 November 2026
+
+The owner confirmed that cloud test environments are unavailable, authorized local work, and clarified that deployment remains Supabase/AWS without a separate Linux setup phase. References above to Linux/container checks record the earlier packaging plan; remaining runtime acceptance belongs to the chosen AWS hosting setup. No AWS service selection or deployment has been inferred.
+
+The supplied **Production Finalization Capture**, sections 1–34, is reconciled in [THESIS_READINESS.md](../THESIS_READINESS.md). Its §30 description of synchronous web forecasting predates the implemented queue/supervisor/model-process architecture. Its ten unresolved analytical decisions remain explicit approval boundaries, including evaluation-unavailable policy. The 50-respondent, 25/25 split, six-point-scale system-evaluation design and ISO edition/terminology also need researcher/adviser confirmation. This is a documentation reconciliation, not approval of model settings or a fresh model/cloud test run.
+
+### Provisional release preparation - 29 November 2026
+
+The owner prioritized hosting with Supabase before the remaining methodology work and requested migration of existing local data. AWS hosting and the Supabase project still need creation; recurring budget and region remain unselected. Follow the [first-release runbook](SUPABASE_MIGRATION.md) for private configuration, migration before hosted startup, and live acceptance. Keep prototype labeling enabled.
+
+Preparation now includes a read-only deployment preflight, an allowlisted source-package builder, and a migration tool that verifies all 14 application tables by row counts and content hashes. Import refuses an existing target schema and preserves accounts/password hashes, source bytes, saved results and history. No dependencies or model settings changed for this preparation.
+
+The verified source package is `.artifacts/deployment/antipolo-aws-source-20261129.zip` (46 runtime files plus a manifest). The private recovery snapshot is `.artifacts/deployment/private-migration/state-20261129.sqlite3`, containing 313 rows across 14 tables; the signing key is backed up separately in the same private directory. These ignored local artifacts do not accompany a clone. The source package contains no local state or signing key. Take a fresh snapshot with local writers paused if data changes before cutover.
+
+Verification for this preparation: **109 tests passed, 8 PostgreSQL tests skipped**, with seven existing Dash DataTable deprecation warnings. After the final SQLite connection-closing adjustment, the migration tests were rerun: **3 passed, 1 PostgreSQL test skipped** (a subset, not additional coverage). Logs are `.artifacts/deployment/pytest-full.log` and `migration-final-tests.log`. The source-package manifest was verified against runtime files; local migration inventory and backup integrity were checked. The browser results above belong to the earlier polling work; no interface behavior changed during deployment preparation.
+
+The configured-environment preflight remains blocked by missing cloud settings. No image was built, no cloud database import or live worker/hosting check ran, and no paid resources were created. Existing local state remains available. Nothing was staged, committed, pushed or deployed. Account/project setup and a chosen budget are the next external inputs; final research-methodology decisions remain a later workstream.
+
+### AWS Agent Toolkit setup - 29 November 2026
+
+Installed AWS CLI 2.42.5 and uv 0.13.10 for the Windows user, authenticated the `default` profile through browser sign-in, and verified STS access. The selected project region is `ap-southeast-2`; the toolkit uses its required service endpoint in `us-east-1`. The interactive toolkit wizard completed successfully and its remote skills catalog was accessible.
+
+The wizard installed 27 skill files in each detected tool location and configured AWS MCP for Codex, Claude Code and Cursor. Each generated entry now includes `AWS_MCP_PROXY_PROFILES=default`; other configuration values were preserved. New AWS experience rules were added to `AGENTS.md`, `CLAUDE.md` and `.cursor/rules/aws-agent-toolkit.mdc`, preserving existing instructions. Restart the coding tool to load the new MCP connection; this current session has not exercised MCP tools. CLI authentication/catalog verification and configuration parsing passed, as did `git diff --check`. No application code changed during toolkit setup.
+
+AWS project access is ready; hosting selection/budget, Supabase setup, cloud migration and live dashboard deployment remain outstanding. No hosting resources were provisioned by this setup. For future AWS work, apply the new-experience rules and selected region instead of assuming the earlier Lightsail candidate is available or approved.
+
+### Connected deployment preparation - 30 November 2026
+
+Supabase MCP now works. Organization `Antipolo-dashboard` is on Free, project `vhmxfxbodhqrbaeumlxi` is healthy in `ap-northeast-1`, the database is 11 MB, and no application tables exist. Security advisors returned no findings. AWS browser authentication was renewed; the project remains `FREE`/`ACTIVE` with USD 100 credits and the previously recorded expiry. No cloud resources or application data were changed.
+
+Prepared `deploy/buildspec.yml`, optional `--codebuild` source packaging and `deploy/lightsail-service.json`. Fresh packaging verification: 18 tests passed; shell/Python/JSON syntax checks passed. Cloud execution is not verified. See the [runbook](SUPABASE_MIGRATION.md) for the AWS CLI skeleton-validation limitation and build prerequisites. The recommended 2 GB Lightsail service is USD 40/month in credits plus build/storage usage; capacity and credential-handling choice was requested.
+
+A private PowerShell input window was opened to save the Supabase session-pooler URI into ignored `deploy/.env`; it was still waiting at handoff. Script: `.artifacts/deployment/configure-supabase-private.ps1`. Do not print credentials or reset the Supabase database password to work around missing input. Next: receive private configuration, run read-only preflight, establish a dedicated application role and isolated test schema, rehearse the migration, then perform the requested migration and build/hosting acceptance. No new dependencies or model changes were made.

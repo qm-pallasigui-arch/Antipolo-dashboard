@@ -79,6 +79,7 @@ def postgres_connection(url, schema):
     # Never silently fall back to local storage if a configured cloud connection fails.
     with psycopg.connect(url, sslmode='require', connect_timeout=15, row_factory=record_factory) as connection:
         connection.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(schema)))
+        connection.execute('SET extra_float_digits = 3')
         yield PostgresConnection(connection)
 
 
@@ -88,5 +89,11 @@ def initialize_schema(url, schema):
     if not re.fullmatch(r'[a-z][a-z0-9_]{0,62}', schema) or schema == 'public':
         raise ValueError('Use a private PostgreSQL application schema, not public.')
     with psycopg.connect(url, sslmode='require', connect_timeout=15) as connection:
-        connection.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {}').format(sql.Identifier(schema)))
+        # Serialize first-time initialization. PostgreSQL checks database CREATE
+        # privileges even for CREATE SCHEMA IF NOT EXISTS on an existing schema.
+        # A deployed schema owner must not need that database-wide privilege.
+        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', ('antipolo-schema:' + schema,))
+        exists = connection.execute('SELECT 1 FROM pg_namespace WHERE nspname=%s', (schema,)).fetchone()
+        if not exists:
+            connection.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
         connection.execute(sql.SQL('REVOKE ALL ON SCHEMA {} FROM PUBLIC').format(sql.Identifier(schema)))

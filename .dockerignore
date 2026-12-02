@@ -8,6 +8,11 @@ venv/
 *.egg-info/
 tests/
 .env
+.env.*
+.aws/
+.codex/
+.agents/
+deploy/
 .monthly/
 .forecast-jobs/
 .weekly-models/

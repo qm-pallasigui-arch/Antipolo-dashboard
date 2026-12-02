@@ -48,13 +48,17 @@ def test_unchanged_progress_updates_timer_without_replacing_live_notice(store, u
         result = client.post('/_dash-update-component', json={
             'output': key,
             'outputs': [{'id': o.component_id, 'property': o.component_property} for o in callback['output']],
-            'inputs': [{'id': 'm-batch-poll', 'property': 'n_intervals', 'value': 1}],
+            'inputs': [{'id': 'm-batch-poll', 'property': 'n_intervals', 'value': 1},
+                       {'id': 'm-revision', 'property': 'data', 'value': 0},
+                       {'id': 'm-stop-feedback', 'property': 'children', 'value': None},
+                       {'id': 'm-page', 'property': 'value', 'value': 'Forecasting'}],
             'state': [{'id': 'm-batch-state', 'property': 'data', 'value': previous}],
             'changedPropIds': ['m-batch-poll.n_intervals']})
         assert result.status_code == 200
         return result.get_json()['response']
 
     initial = poll(None)
+    assert initial['m-batch-poll']['interval'] == 2000
     token = initial['m-batch-state']['data']
     unchanged = poll(token)
     assert 'm-generation-summary' not in unchanged
@@ -62,6 +66,10 @@ def test_unchanged_progress_updates_timer_without_replacing_live_notice(store, u
     batches.update(batch, status='failed', error='Actionable failure')
     changed = poll(token)
     assert 'Actionable failure' in json.dumps(changed['m-generation-summary'])
+    assert changed['m-batch-poll']['interval'] == 10000
+    terminal = poll(changed['m-batch-state']['data'])
+    assert 'm-generation-summary' not in terminal
+    assert 'm-generation-elapsed' not in terminal
 
 
 def test_two_workers_cannot_claim_same_batch(store, users):
