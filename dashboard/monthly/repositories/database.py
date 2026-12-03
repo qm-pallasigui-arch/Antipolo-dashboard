@@ -72,6 +72,49 @@ class PostgresConnection:
                 self.execute(statement)
 
 
+class RequestConnections:
+    """Reuse transport within one HTTP request, retaining transaction boundaries.
+
+    Nested Store.connect() calls still get independent connections. Nothing is
+    retained between requests, shared between threads, or retried after a write.
+    """
+    def __init__(self, url, schema):
+        self.url, self.schema = url, schema
+        self.connections = []
+        self.idle = []
+
+    @contextmanager
+    def connect(self):
+        import psycopg
+        from psycopg import sql
+        connection = next((c for c in reversed(self.idle) if not c.closed), None)
+        if connection is not None:
+            self.idle.remove(connection)
+        else:
+            connection = psycopg.connect(self.url, sslmode='require', connect_timeout=15,
+                                         row_factory=record_factory, autocommit=True)
+            self.connections.append(connection)
+            try:
+                connection.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(self.schema)))
+                connection.execute('SET extra_float_digits = 3')
+            except BaseException:
+                connection.close()
+                raise
+        try:
+            # Autocommit applies only outside these explicit transaction scopes.
+            with connection.transaction():
+                yield PostgresConnection(connection)
+        finally:
+            if not connection.closed:
+                self.idle.append(connection)
+
+    def close(self):
+        for connection in self.connections:
+            connection.close()
+        self.connections.clear()
+        self.idle.clear()
+
+
 @contextmanager
 def postgres_connection(url, schema):
     import psycopg

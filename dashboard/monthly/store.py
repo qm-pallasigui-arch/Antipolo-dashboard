@@ -10,7 +10,7 @@ from .domain import DataError, now, parse_upload
 from .data_quality import refresh_dataset
 from .forecasting.config import prototype_mode, load_prototype_config
 from .repositories.forecast_repository import ForecastRepository
-from .repositories.database import postgres_connection, initialize_schema
+from .repositories.database import postgres_connection, initialize_schema, RequestConnections
 
 
 class Store:
@@ -56,7 +56,17 @@ class Store:
     @contextmanager
     def connect(self):
         if self.database_url:
-            with postgres_connection(self.database_url, self.schema) as db:
+            from flask import g, has_request_context
+            requests = getattr(g, 'monthly_connections', None) if has_request_context() else None
+            if requests is not None:
+                # The security layer owns cleanup, including rejected requests.
+                key = (self.database_url, self.schema)
+                if key not in requests:
+                    requests[key] = RequestConnections(*key)
+                connection = requests[key].connect()
+            else:
+                connection = postgres_connection(self.database_url, self.schema)
+            with connection as db:
                 yield db
             return
         db = sqlite3.connect(self.path, timeout=30)

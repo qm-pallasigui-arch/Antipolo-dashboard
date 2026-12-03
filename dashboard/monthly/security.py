@@ -117,6 +117,7 @@ def install_security(server, store):
 
     @server.before_request
     def protect():
+        g.monthly_connections = {}
         limit = server.config.get('MAX_CONTENT_LENGTH')
         if limit and request.content_length and request.content_length > limit:
             abort(413)
@@ -153,6 +154,11 @@ def install_security(server, store):
                 abort(401)
             return redirect('/login')
         return None
+
+    @server.teardown_request
+    def close_connections(error=None):
+        for connections in g.pop('monthly_connections', {}).values():
+            connections.close()
 
     @server.after_request
     def prevent_private_page_caching(response):
