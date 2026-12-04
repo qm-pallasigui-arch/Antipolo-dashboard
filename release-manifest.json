@@ -39,7 +39,7 @@
   "dashboard/monthly/services/forecast_service.py": "7aa57d646314b9b1f23597276dc0a116ecd80d6f466a3da466741a72d7e9ba62",
   "dashboard/monthly/services/ranking_service.py": "9b503f9ad73eb12606a3a143de3f91174bcef9baa6780c397168f3f4dc923584",
   "dashboard/monthly/store.py": "70bfc8d40a163a2938204bbbe79a180946e14749d154c492a388e17799c8bccd",
-  "dashboard/monthly/ui.py": "c16336b9661299341b80f09614ce44f75f3b72bfeb33f0bab588820e7506ffbb",
+  "dashboard/monthly/ui.py": "f63a23e50bf38add4bcef2ab2ce781479e5a38e75902c2d2ec3f60a770b6f5c9",
   "dashboard/monthly/views.py": "2ec187bbdea94f16064ea6cdf92a11e0a3eac7173db8ff08dfb03b5dbe0c8d70",
   "dashboard/monthly/web_runtime.py": "a2645d55d37aae20d919b5942baeed9f0a9650c291fe91dc72126d7c4f7648cb",
   "dashboard/monthly/worker.py": "f2b6b3e311ebe4b1772d781e446e9ff0bce21aef547a20c981b92597a98a839c",
