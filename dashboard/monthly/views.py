@@ -320,8 +320,10 @@ def notification_events(store, user, visible):
                 if not row:
                     row = db.execute('SELECT payload FROM rankings WHERE id=?', (ref,)).fetchone()
                     ranking = True
-                if row:
-                    result = json.loads(row[0])
+                result = json.loads(row[0]) if row else {}
+                # Legacy results have no explicit batch identity. Keep their
+                # original notices separate instead of guessing a shared run.
+                if result.get('forecast_run_group_id'):
                     key = ('forecast', result['forecast_run_group_id'])
                     title = 'Forecast run'
                     if ranking:
