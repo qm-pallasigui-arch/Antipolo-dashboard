@@ -229,6 +229,9 @@ class Store:
     def latest_model_run(self, signature, block):
         return ForecastRepository(self).latest_attempt(signature, block)
 
+    def latest_model_runs(self, signature, blocks):
+        return ForecastRepository(self).latest_attempts(signature, blocks)
+
 
 def require_admin(user):
     if not user or not user.get('active') or user.get('role') != 'admin':

@@ -58,9 +58,33 @@ class ForecastRepository:
             rows = db.execute('SELECT payload FROM forecasts WHERE signature=? AND block=? ORDER BY created_at DESC', (signature, block))
             for row in rows:
                 result = json.loads(row[0])
-                if (result.get('model_name') == MODEL_NAME and result.get('model_version') == MODEL_VERSION
-                        and result.get('is_prototype') is self.store.is_prototype
-                        and result.get('methodology_status') == ('provisional' if self.store.is_prototype else 'approved')
-                        and (not self.store.is_prototype or result.get('configuration_signature') == self.store.model_config.signature)):
+                if self._compatible_attempt(result):
                     return result
         return None
+
+    def latest_attempts(self, signature, blocks):
+        """Load latest compatible attempts together for the requested study blocks."""
+        blocks = set(blocks)
+        if not blocks:
+            return {}
+        placeholders = ','.join('?' for _ in blocks)
+        results = {}
+        with self.store.connect() as db:
+            rows = db.execute('SELECT block,payload FROM forecasts WHERE signature=? AND block IN ('
+                              + placeholders + ') ORDER BY created_at DESC', (signature, *sorted(blocks)))
+            for row in rows:
+                block = row[0]
+                if block in results:
+                    continue
+                result = json.loads(row[1])
+                if self._compatible_attempt(result):
+                    results[block] = result
+                    if len(results) == len(blocks):
+                        break
+        return results
+
+    def _compatible_attempt(self, result):
+        return (result.get('model_name') == MODEL_NAME and result.get('model_version') == MODEL_VERSION
+                and result.get('is_prototype') is self.store.is_prototype
+                and result.get('methodology_status') == ('provisional' if self.store.is_prototype else 'approved')
+                and (not self.store.is_prototype or result.get('configuration_signature') == self.store.model_config.signature))

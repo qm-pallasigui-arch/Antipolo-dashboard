@@ -354,9 +354,10 @@ def notification_text(item, usernames):
 def grouped_failures(store, dataset, batch=None):
     """Group identical saved causes without inferring a cause from coverage."""
     groups = {}
+    runs = store.latest_model_runs(dataset['dataset_signature'], [block['icd10_block'] for block in dataset['blocks']])
     for block in dataset['blocks']:
         code = block['icd10_block']
-        run = store.latest_model_run(dataset['dataset_signature'], code)
+        run = runs.get(code)
         if not run or run.get('forecast_status') in ('running', 'hybrid_completed'):
             continue
         if batch and run.get('forecast_run_group_id') != batch['id']:
