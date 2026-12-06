@@ -38,7 +38,7 @@
   "dashboard/monthly/services/__init__.py": "87b7117ecae0ff1bc697627c1506ac39e5617becf95edc6904a29b5ce855e170",
   "dashboard/monthly/services/forecast_service.py": "7aa57d646314b9b1f23597276dc0a116ecd80d6f466a3da466741a72d7e9ba62",
   "dashboard/monthly/services/ranking_service.py": "9b503f9ad73eb12606a3a143de3f91174bcef9baa6780c397168f3f4dc923584",
-  "dashboard/monthly/store.py": "e889fd54571fe3abd687e12c3cf50a3ac145907c8ccb84f29a2a2934dfd54c3b",
+  "dashboard/monthly/store.py": "2fdd55901dd9aa1ea0a337cb5f436ca74306d550305c0b1793f346faf8fcbc20",
   "dashboard/monthly/ui.py": "f63a23e50bf38add4bcef2ab2ce781479e5a38e75902c2d2ec3f60a770b6f5c9",
   "dashboard/monthly/views.py": "b3025f44a8e912659a4ece7faca18a5b93844acee1c30ab1dfd545576832c985",
   "dashboard/monthly/web_runtime.py": "a2645d55d37aae20d919b5942baeed9f0a9650c291fe91dc72126d7c4f7648cb",

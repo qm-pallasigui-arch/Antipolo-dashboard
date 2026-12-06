@@ -137,10 +137,15 @@ class Store:
     def state_token(self, user):
         """Small, cross-process change signal; no dataset/model payload decoding."""
         with self.connect() as db:
-            active = db.execute("SELECT id FROM datasets WHERE state='active'").fetchone()
-            audit = db.execute('SELECT MAX(id) FROM audit').fetchone()[0]
-            notification = db.execute('SELECT MAX(id) FROM notifications').fetchone()[0]
-        return [active[0] if active else None, audit, notification, self.unread_count(user)]
+            row = db.execute('''SELECT
+                (SELECT id FROM datasets WHERE state='active') AS active_id,
+                (SELECT MAX(id) FROM audit) AS audit_id,
+                (SELECT MAX(id) FROM notifications) AS notification_id,
+                (SELECT COUNT(*) FROM notifications n WHERE
+                    (n.role_target IS NULL OR n.role_target=?) AND (n.user_id IS NULL OR n.user_id=?)
+                    AND NOT EXISTS (SELECT 1 FROM notification_reads r WHERE r.notification_id=n.id AND r.user_id=?)) AS unread''',
+                (user['role'], user['id'], user['id'])).fetchone()
+        return [row[i] for i in range(4)]
 
     def mark_read(self, user, notification_ids=None):
         visible = self.notifications(user)
