@@ -97,6 +97,36 @@ class Store:
                 ON n.id=r.notification_id AND r.user_id=? WHERE (n.role_target IS NULL OR n.role_target=?)
                 AND (n.user_id IS NULL OR n.user_id=?) ORDER BY n.id DESC''', (user['id'], user['role'], user['id']))]
 
+    def notification_context(self, visible):
+        """Batch details for server-selected, audience-filtered notification rows.
+
+        Maps live only for this rendering operation; no cross-request cache.
+        """
+        references = {n['related_record_id'] for n in visible
+                      if n['type'] == 'forecast' and n.get('related_record_id')}
+        user_ids = {int(n['message'][8:]) for n in visible if n['type'] == 'security'
+                    and (n['message'] or '').startswith('Account ') and n['message'][8:].isdigit()}
+        if not references and not user_ids:
+            return {}, {}
+        with self.connect() as db:
+            def lookup(query, identities):
+                values = sorted(identities)
+                rows = {}
+                # Bound parameter counts for both SQLite and PostgreSQL. Values
+                # are bound parameters; only placeholder punctuation is composed.
+                for start in range(0, len(values), 400):
+                    batch = values[start:start + 400]
+                    placeholders = ','.join('?' for _ in batch)
+                    rows.update((row[0], row[1]) for row in db.execute(query + '(' + placeholders + ')', batch))
+                return rows
+
+            forecasts = lookup('SELECT id,payload FROM forecasts WHERE id IN ', references)
+            rankings = lookup('SELECT id,payload FROM rankings WHERE id IN ', references - forecasts.keys())
+            usernames = lookup('SELECT id,username FROM users WHERE id IN ', user_ids)
+        results = {ref: (json.loads(payload), False) for ref, payload in forecasts.items()}
+        results.update({ref: (json.loads(payload), True) for ref, payload in rankings.items()})
+        return results, usernames
+
     def unread_count(self, user):
         with self.connect() as db:
             return db.execute('''SELECT COUNT(*) FROM notifications n WHERE
