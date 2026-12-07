@@ -1,0 +1,68 @@
+version: 0.2
+
+# AWS CodeBuild: standard x86_64 image, privileged Docker, no VPC required.
+# Supply ECR_REPOSITORY_URI and IMAGE_TAG as non-secret build variables.
+# The build never receives production database credentials or local state.
+phases:
+  pre_build:
+    on-failure: ABORT
+    commands:
+      - |
+        set -eu
+        test "$AWS_DEFAULT_REGION" = "ap-southeast-2"
+        : "${ECR_REPOSITORY_URI:?Set the private ECR repository URI}"
+        : "${IMAGE_TAG:?Set a unique release tag}"
+        docker info >/dev/null
+        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" |
+          docker login --username AWS --password-stdin "${ECR_REPOSITORY_URI%%/*}"
+  build:
+    on-failure: ABORT
+    commands:
+      - docker build --platform linux/amd64 --tag "$ECR_REPOSITORY_URI:$IMAGE_TAG" .
+      - |
+        set -eu
+        # Exercise native model libraries on synthetic inputs, without user data.
+        docker run --rm -i "$ECR_REPOSITORY_URI:$IMAGE_TAG" python - <<'PY'
+        import numpy as np
+        import pandas as pd
+        from prophet import Prophet
+        from xgboost import XGBRegressor
+        dates = pd.date_range('2020-01-01', periods=36, freq='MS')
+        frame = pd.DataFrame({'ds': dates, 'y': np.arange(36, dtype=float) + 10})
+        model = Prophet(yearly_seasonality=False, weekly_seasonality=False, daily_seasonality=False)
+        model.fit(frame)
+        prediction = model.predict(pd.DataFrame({'ds': pd.date_range('2023-01-01', periods=2, freq='MS')}))
+        assert np.isfinite(prediction['yhat']).all()
+        learner = XGBRegressor(n_estimators=2, n_jobs=1)
+        learner.fit(np.arange(20).reshape(-1, 1), np.arange(20))
+        assert np.isfinite(learner.predict([[21]])).all()
+        print('Synthetic native-library smoke checks passed; this is not forecast-methodology validation.')
+        PY
+      - |
+        set -eu
+        image="$ECR_REPOSITORY_URI:$IMAGE_TAG"
+        # SQLite state exists only inside this disposable build-test container.
+        docker run -d --name antipolo-build-smoke --memory 2g \
+          -e MONTHLY_DB=/tmp/antipolo-build.sqlite3 \
+          -e MONTHLY_SECRET_KEY=synthetic-build-only-secret-not-for-deployment \
+          -e PROTOTYPE_MODE=true "$image"
+        trap 'docker logs antipolo-build-smoke; docker rm -f antipolo-build-smoke >/dev/null' EXIT
+        healthy=0
+        for attempt in $(seq 1 60); do
+          if docker exec antipolo-build-smoke python -c "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8050/healthz', timeout=3).status == 200" 2>/dev/null; then
+            healthy=1
+            break
+          fi
+          sleep 2
+        done
+        test "$healthy" = 1
+        docker stats --no-stream antipolo-build-smoke
+        docker stop --time 45 antipolo-build-smoke >/dev/null
+        test "$(docker inspect --format '{{.State.ExitCode}}' antipolo-build-smoke)" = 0
+  post_build:
+    on-failure: ABORT
+    commands:
+      - |
+        set -eu
+        test "$CODEBUILD_BUILD_SUCCEEDING" = 1
+        docker push "$ECR_REPOSITORY_URI:$IMAGE_TAG"

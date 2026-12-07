@@ -3,7 +3,7 @@
 Uses a private application schema through a server-only connection string.
 The small SQL adapter retains existing local SQLite contracts during migration.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import re
 import sqlite3
 
@@ -72,6 +72,52 @@ class PostgresConnection:
                 self.execute(statement)
 
 
+class RequestConnections:
+    """Reuse transport within one HTTP request, retaining transaction boundaries.
+
+    Nested Store.connect() calls still get independent connections. Nothing is
+    retained between requests, shared between threads, or retried after a write.
+    """
+    def __init__(self, url, schema):
+        self.url, self.schema = url, schema
+        self.connections = []
+        self.idle = []
+
+    @contextmanager
+    def connect(self, *, transaction=True):
+        import psycopg
+        from psycopg import sql
+        connection = next((c for c in reversed(self.idle) if not c.closed), None)
+        if connection is not None:
+            self.idle.remove(connection)
+        else:
+            connection = psycopg.connect(self.url, sslmode='require', connect_timeout=15,
+                                         row_factory=record_factory, autocommit=True)
+            self.connections.append(connection)
+            try:
+                connection.execute(
+                    "SELECT set_config('search_path', %s, false) AS schema_setting, "
+                    "set_config('extra_float_digits', '3', false) AS float_setting",
+                    (sql.Identifier(self.schema).as_string(connection),))
+            except BaseException:
+                connection.close()
+                raise
+        try:
+            # A standalone SELECT already has one atomic statement snapshot.
+            # Writes and multi-statement operations retain explicit transactions.
+            with connection.transaction() if transaction else nullcontext():
+                yield PostgresConnection(connection)
+        finally:
+            if not connection.closed:
+                self.idle.append(connection)
+
+    def close(self):
+        for connection in self.connections:
+            connection.close()
+        self.connections.clear()
+        self.idle.clear()
+
+
 @contextmanager
 def postgres_connection(url, schema):
     import psycopg
@@ -79,6 +125,7 @@ def postgres_connection(url, schema):
     # Never silently fall back to local storage if a configured cloud connection fails.
     with psycopg.connect(url, sslmode='require', connect_timeout=15, row_factory=record_factory) as connection:
         connection.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(schema)))
+        connection.execute('SET extra_float_digits = 3')
         yield PostgresConnection(connection)
 
 
@@ -88,5 +135,11 @@ def initialize_schema(url, schema):
     if not re.fullmatch(r'[a-z][a-z0-9_]{0,62}', schema) or schema == 'public':
         raise ValueError('Use a private PostgreSQL application schema, not public.')
     with psycopg.connect(url, sslmode='require', connect_timeout=15) as connection:
-        connection.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {}').format(sql.Identifier(schema)))
+        # Serialize first-time initialization. PostgreSQL checks database CREATE
+        # privileges even for CREATE SCHEMA IF NOT EXISTS on an existing schema.
+        # A deployed schema owner must not need that database-wide privilege.
+        connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', ('antipolo-schema:' + schema,))
+        exists = connection.execute('SELECT 1 FROM pg_namespace WHERE nspname=%s', (schema,)).fetchone()
+        if not exists:
+            connection.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
         connection.execute(sql.SQL('REVOKE ALL ON SCHEMA {} FROM PUBLIC').format(sql.Identifier(schema)))

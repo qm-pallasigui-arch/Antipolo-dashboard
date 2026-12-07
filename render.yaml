@@ -1,0 +1,32 @@
+# Temporary demo host. Forecasts run on the owner's computer against Supabase.
+# Import and verify the existing data before the first deploy.
+services:
+  - type: web
+    name: antipolo-dashboard
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: off
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: python -m dashboard.monthly.web_runtime
+    healthCheckPath: /healthz
+    envVars:
+      - key: MONTHLY_DATABASE_URL
+        sync: false
+      - key: MONTHLY_SECRET_KEY
+        sync: false
+      - key: MONTHLY_DATABASE_SCHEMA
+        value: antipolo_app
+      - key: MONTHLY_COOKIE_SECURE
+        value: "1"
+      - key: PROTOTYPE_MODE
+        value: "true"
+      - key: DASH_DEBUG
+        value: "false"
+      - key: PORT
+        value: "10000"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: PYTHONUNBUFFERED
+        value: "1"

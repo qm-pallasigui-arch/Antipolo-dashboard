@@ -5,10 +5,16 @@ __pycache__/
 .venv/
 venv/
 .env
+.env.*
+!.env.example
 *.log
 .DS_Store
 .browser-tools/
 .browser-cache/
+.artifacts/
+.pytest-tmp-*/
+.test-confirm-fix/
+evidence/ui-refinement-20261030/
 *.pid
 Antipolo-dashboard-*.zip
 Antipolo-dashboard-*.zip.sha256

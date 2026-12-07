@@ -7,7 +7,8 @@ import pytest
 from dash import Dash
 
 from dashboard.monthly.domain import (AVAILABLE_YEARS, DataError, annual_history,
-                                     evaluate_forecast_eligibility, normalize, parse_upload)
+                                     normalize, parse_upload)
+from dashboard.monthly.data_quality import coverage_summary
 from dashboard.monthly.forecast import ForecastService, MethodologyPending
 from dashboard.monthly.forecasting.config import CANDIDATE_BLOCKS
 from dashboard.monthly.reports import build_report, export_csv, export_html
@@ -42,13 +43,13 @@ def activate(store, admin, count=4):
     return store.activate(admin, candidate['candidate_id'])
 
 
-def test_semantics_and_eligibility():
+def test_semantics_and_data_quality():
     dataset = normalize(frame(), 'synthetic-test.csv')
     a, b = dataset['blocks'][:2]
-    assert not a['eligible'] and a['top5_year_count'] == 8 and a['reported_month_count'] == 96
-    assert not b['eligible'] and b['top5_year_count'] == 7
+    assert a['top5_year_count'] == 8 and a['reported_month_count'] == 96
+    assert b['top5_year_count'] == 7
     assert tuple(b['icd10_block'] for b in dataset['blocks']) == CANDIDATE_BLOCKS
-    assert all(b['readiness_status'] == 'not_ready' for b in dataset['blocks'][2:])
+    assert all(b['reported_month_count'] == 0 for b in dataset['blocks'][2:])
     for r in dataset['observations']:
         if r['year'] in (2020, 2022):
             assert r['consultation_count'] is None and r['observation_status'] == 'city_report_unavailable'
@@ -58,14 +59,34 @@ def test_semantics_and_eligibility():
             assert r['consultation_count'] == 0 and r['observation_status'] == 'observed_zero'
     rows = [r for r in dataset['observations'] if r['icd10_block'] == 'A00-A09']
     incomplete = [r for r in rows if (r['year'], r['month_number']) != (2025, 12)]
-    assert evaluate_forecast_eligibility(incomplete)['reported_month_count'] == 95
-    assert not evaluate_forecast_eligibility(incomplete)['eligible']
-    assert evaluate_forecast_eligibility(rows + rows) == evaluate_forecast_eligibility(rows)
+    assert coverage_summary(incomplete)['reported_month_count'] == 95
+    assert coverage_summary(rows + rows) == coverage_summary(rows)
     assert not a['missing_years'] and not a['missing_months']
     assert annual_history(dataset, 'A15-A19')[-1]['annual_total'] is None
     figure = trend_chart(dataset, 'A15-A19').figure
     assert not figure.data[0].connectgaps and None in figure.data[0].y
     assert len(figure.layout.shapes) == 3
+
+
+def test_coverage_display_preserves_source_values():
+    from dashboard.monthly.views import coverage_rows
+    dataset = normalize(frame(count=0), 'synthetic-test.csv')
+    rows = coverage_rows(dataset)
+    assert rows[0]['reported_month_count'] == 96
+    assert rows[0]['observed_zero_count'] == 96
+    assert rows[2]['reported_month_count'] == '—'
+    assert dataset['blocks'][2]['reported_month_count'] == 0
+
+
+def test_failure_display_preserves_specific_saved_cause():
+    from dashboard.monthly.components import forecast_outcome, readable_text
+    for cause in ('No monthly observations supplied to the model workflow.',
+                  'Insufficient pre-test history for provisional evaluation.'):
+        run = {'forecast_status': 'xgboost_insufficient_history',
+               'error': 'xgboost_insufficient_history: ' + cause}
+        assert forecast_outcome(run) == cause
+    assert readable_text('hybrid_completed') == 'Forecast completed'
+    assert 'PROTOTYPE_MODE' not in readable_text('Available when PROTOTYPE_MODE=true.')
 
 
 @pytest.mark.parametrize('mutation', ['negative', 'fraction', 'duplicate', 'missing', 'null', 'bad_month', 'bad_year', 'bad_code', 'unavailable_count', 'status_conflict', 'description'])
@@ -118,7 +139,7 @@ def test_workbook_supporting_sheets_do_not_become_observations():
               'Metadata': pd.DataFrame([{'Field': 'Source', 'Value': 'Synthetic test'}])}
     result = parse_upload(workbook_bytes(sheets), 'test.xlsx')
     assert result['dataset_signature'] == parse_upload(source.to_csv(index=False).encode(), 'test.csv')['dataset_signature']
-    assert not result['blocks'][1]['eligible']  # Never trust workbook eligibility claims.
+    assert result['blocks'][1]['reported_month_count'] == 84  # Recompute coverage from monthly rows.
     assert 'Annual Top5 Audit, Eligibility Summary, Metadata' in result['warnings'][-1]
 
 
@@ -174,7 +195,7 @@ def test_reports_and_notification_visibility(store, users):
     dataset = activate(store, admin)
     with pytest.raises(DataError): store.stage(admin, b'invalid', 'bad.csv')
     report = build_report(store, viewer, 'A15-A19')
-    assert report['block']['eligible'] and report['forecast'] is None
+    assert report['block']['reported_month_count'] == 84 and report['forecast'] is None
     assert 'Chapter 3' in report['forecast_explanation']
     assert report['provenance']['source_database'].startswith('Field Health')
     csv = export_csv(report)
@@ -183,11 +204,11 @@ def test_reports_and_notification_visibility(store, users):
     assert '2016-01,0,observed_zero' in csv
     html = export_html(report)
     assert '<h2>Forecast</h2>' in html and 'Tuberculosis' in html and 'Model performance' in html
-    eligible_report = build_report(store, viewer, 'A00-A09')
-    assert 'prototype forecasting' in eligible_report['forecast_explanation']
+    observed_report = build_report(store, viewer, 'A00-A09')
+    assert 'prototype forecasting' in observed_report['forecast_explanation']
     assert any(n['title'] == 'Dataset validation failed' for n in store.notifications(admin))
     assert not any(n['title'] == 'Dataset validation failed' for n in store.notifications(viewer))
-    assert any(n['type'] == 'eligibility' for n in store.notifications(viewer))
+    assert any(n['type'] == 'data_quality' for n in store.notifications(viewer))
     store.mark_read(viewer)
     assert all(n['read_at'] for n in Store(store.path).notifications(viewer))
     assert any(not n['read_at'] for n in store.notifications(admin))
@@ -208,6 +229,41 @@ def login(client, username='researcher', password='a-long-test-password'):
     with client.session_transaction() as session:
         csrf = session['csrf']
     return client.post('/login', data=dict(username=username, password=password, csrf=csrf))
+
+
+@pytest.mark.parametrize('role,active', [('viewer', 1), ('admin', 0), ('viewer', 0)])
+def test_admin_cannot_demote_or_disable_self_with_another_admin(webapp, store, users, role, active):
+    admin, _ = users
+    other_id = create_user(store, 'second-admin', 'another-admin-password', 'admin', admin)
+    client = webapp.server.test_client()
+    assert login(client).status_code == 302
+    with client.session_transaction() as session:
+        csrf, token = session['csrf'], session['token']
+    with pytest.raises(ValueError, match='cannot demote or disable your own'):
+        change_user(store, admin, admin['id'], role, active)
+    response = client.post('/account', data={'csrf': csrf, 'user_id': admin['id'], 'role': role, 'active': active})
+    assert b'cannot demote or disable your own' in response.data
+    with store.connect() as db:
+        row = db.execute('SELECT role,active FROM users WHERE id=?', (admin['id'],)).fetchone()
+        assert (row['role'], row['active']) == ('admin', 1)
+        assert db.execute('SELECT token FROM sessions WHERE token=?', (token,)).fetchone()
+    change_user(store, dict(id=other_id, role='admin', active=1), admin['id'], role, active)
+    assert client.get('/_dash-layout').status_code == 401
+
+
+def test_account_forms_report_success_and_duplicate_error(webapp, users):
+    client = webapp.server.test_client()
+    login(client)
+    with client.session_transaction() as session:
+        csrf = session['csrf']
+    form = dict(csrf=csrf, action='create', username='new-viewer', password='long-new-viewer-password', role='viewer')
+    created = client.post('/account', data=form, follow_redirects=True)
+    assert b'Account created successfully.' in created.data
+    assert b'Account created successfully.' not in client.get('/account').data
+    duplicate = client.post('/account', data=form)
+    assert b'Username already exists.' in duplicate.data and b'role="alert"' in duplicate.data
+    updated = client.post('/account', data=dict(csrf=csrf, user_id=users[1]['id'], role='viewer', active=0), follow_redirects=True)
+    assert b'Account changes saved.' in updated.data
 
 
 def test_authentication_and_user_management(webapp, store, users):
@@ -241,6 +297,61 @@ def test_authentication_and_user_management(webapp, store, users):
     assert client.get('/_dash-layout').status_code == 401
 
 
+def test_password_help_is_private_deduplicated_and_csrf_protected(webapp, store, users):
+    client = webapp.server.test_client()
+    client.get('/password-help')
+    with client.session_transaction() as session:
+        csrf = session['csrf']
+    assert client.post('/password-help', data={'username': 'health-user'}).status_code == 403
+    responses = []
+    for name in ['health-user', 'health-user', 'unknown-account']:
+        responses.append(client.post('/password-help', data={'username': name, 'csrf': csrf}, follow_redirects=True).data)
+    assert responses[0] == responses[1] == responses[2]
+    notices = [n for n in store.notifications(users[0]) if n['title'] == 'Password reset requested']
+    assert len(notices) == 1 and notices[0]['related_module'] == 'Security'
+    assert not any(n['title'] == 'Password reset requested' for n in store.notifications(users[1]))
+    assert login(client, 'health-user', 'another-long-password').status_code == 302
+
+
+def test_admin_password_reset_revokes_sessions_and_requires_verification(webapp, store, users):
+    admin, viewer = users
+    visitor = webapp.server.test_client()
+    login(visitor, 'health-user', 'another-long-password')
+    with visitor.session_transaction() as session:
+        viewer_csrf = session['csrf']
+    payload = dict(action='reset_password', user_id=viewer['id'], password='new-long-test-password', identity_verified='yes')
+    assert visitor.post('/account', data={**payload, 'csrf': viewer_csrf}).status_code == 403
+    client = webapp.server.test_client()
+    login(client)
+    with client.session_transaction() as session:
+        csrf = session['csrf']
+    rejected = client.post('/account', data={**payload, 'csrf': csrf, 'identity_verified': ''})
+    assert b'Verify the account owner' in rejected.data
+    rejected = client.post('/account', data={**payload, 'csrf': csrf, 'password': 'short'})
+    assert b'at least 12 characters' in rejected.data
+    assert visitor.get('/_dash-layout').status_code == 200
+    assert client.post('/account', data={**payload, 'csrf': csrf}).status_code == 302
+    assert visitor.get('/_dash-layout').status_code == 401
+    assert login(visitor, 'health-user', 'another-long-password').status_code == 200
+    assert login(visitor, 'health-user', 'new-long-test-password').status_code == 302
+    with store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM audit WHERE action='password_reset' AND user_id=?", (admin['id'],)).fetchone()[0] == 1
+
+
+def test_login_lockout_and_generic_errors(webapp, store):
+    import time
+    client = webapp.server.test_client()
+    for _ in range(10):
+        assert b'Login failed.' in login(client, password='wrong').data
+    assert b'Login failed.' in login(client).data
+    assert client.get('/_dash-layout').status_code == 401
+    unknown = login(client, username='unknown-account', password='wrong')
+    assert b'Login failed. Check credentials and account status; after repeated failures wait 15 minutes.' in unknown.data
+    with store.connect() as db:
+        db.execute('UPDATE login_failures SET created=?', (time.time() - 901,))
+    assert login(client).status_code == 302
+
+
 def dash_action(webapp, client, trigger, **states):
     key = next(k for k in webapp.callback_map if 'm-message.children' in k)
     callback = webapp.callback_map[key]
@@ -268,7 +379,7 @@ def test_forged_viewer_callbacks_and_admin_workflow(webapp, store, users):
     assert store.active() is None
     response = dash_action(webapp, client, 'm-activate', **{'m-candidate': candidate})
     assert 'Monthly dataset activated' in response.get_data(as_text=True)
-    assert store.active()['blocks'][0]['readiness_status'] == 'ready'
+    assert store.active()['blocks'][0]['reported_month_count'] == 96
     assert client.post('/_dash-update-component', json={}, headers={'Origin': 'https://attacker.invalid'}).status_code == 403
 
 
@@ -301,4 +412,32 @@ def test_login_recovery_does_not_allow_cross_origin_posts(webapp):
     response = client.post('/login', data={'username': 'researcher', 'password': 'a-long-test-password', 'csrf': csrf},
                            headers={'Origin': 'https://attacker.invalid'})
     assert response.status_code == 403
+    assert client.get('/_dash-layout').status_code == 401
+
+
+def test_direct_logout_retains_csrf_and_running_confirmation(webapp, store, users):
+    from dashboard.monthly.repositories.batch_repository import BatchRepository
+    client = webapp.server.test_client()
+    assert login(client).status_code == 302
+    dataset = activate(store, users[0])
+    assert client.get('/logout').status_code == 200
+    assert client.get('/_dash-layout').status_code == 200
+    assert client.post('/logout', data={'csrf': 'invalid'}).status_code == 403
+    with client.session_transaction() as session:
+        csrf = session['csrf']
+    BatchRepository(store).claim(dataset['dataset_signature'])
+    response = client.post('/logout', data={'csrf': csrf})
+    assert response.status_code == 200 and b'A forecast is running' in response.data
+    assert client.get('/_dash-layout').status_code == 200
+    assert client.post('/logout', data={'csrf': csrf, 'confirm_running': 'yes'}).status_code == 302
+    assert client.get('/_dash-layout').status_code == 401
+
+
+def test_direct_logout_without_running_forecast(webapp):
+    client = webapp.server.test_client()
+    assert login(client).status_code == 302
+    with client.session_transaction() as session:
+        csrf = session['csrf']
+    response = client.post('/logout', data={'csrf': csrf})
+    assert response.status_code == 302 and response.headers['Location'] == '/login'
     assert client.get('/_dash-layout').status_code == 401
