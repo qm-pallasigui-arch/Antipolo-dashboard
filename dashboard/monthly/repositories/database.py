@@ -3,7 +3,7 @@
 Uses a private application schema through a server-only connection string.
 The small SQL adapter retains existing local SQLite contracts during migration.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import re
 import sqlite3
 
@@ -84,7 +84,7 @@ class RequestConnections:
         self.idle = []
 
     @contextmanager
-    def connect(self):
+    def connect(self, *, transaction=True):
         import psycopg
         from psycopg import sql
         connection = next((c for c in reversed(self.idle) if not c.closed), None)
@@ -95,14 +95,17 @@ class RequestConnections:
                                          row_factory=record_factory, autocommit=True)
             self.connections.append(connection)
             try:
-                connection.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(self.schema)))
-                connection.execute('SET extra_float_digits = 3')
+                connection.execute(
+                    "SELECT set_config('search_path', %s, false) AS schema_setting, "
+                    "set_config('extra_float_digits', '3', false) AS float_setting",
+                    (sql.Identifier(self.schema).as_string(connection),))
             except BaseException:
                 connection.close()
                 raise
         try:
-            # Autocommit applies only outside these explicit transaction scopes.
-            with connection.transaction():
+            # A standalone SELECT already has one atomic statement snapshot.
+            # Writes and multi-statement operations retain explicit transactions.
+            with connection.transaction() if transaction else nullcontext():
                 yield PostgresConnection(connection)
         finally:
             if not connection.closed:

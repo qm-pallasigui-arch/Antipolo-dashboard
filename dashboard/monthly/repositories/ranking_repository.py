@@ -23,8 +23,7 @@ class RankingRepository:
                 repo._write(db, current)
 
     def latest(self, signature):
-        with self.store.connect() as db:
-            rows = db.execute('SELECT payload FROM rankings WHERE signature=? ORDER BY created_at DESC', (signature,)).fetchall()
+        rows = self.store.select('SELECT payload FROM rankings WHERE signature=? ORDER BY created_at DESC', (signature,))
         for row in rows:
             result = json.loads(row[0])
             if (result.get('is_prototype') is self.store.is_prototype

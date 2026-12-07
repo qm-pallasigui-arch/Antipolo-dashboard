@@ -11,6 +11,7 @@ from .forecasting.config import RANKING_SCOPE
 from .navigation import PUBLIC_NOTICE
 from .components import display_value, readable_text
 from .repositories.ranking_repository import RankingRepository
+from .typography import FONT, report_font_faces
 
 
 def build_report(store, user, code):
@@ -79,7 +80,7 @@ def export_html(report):
         return '<table><thead><tr>' + ''.join('<th>' + esc(k) + '</th>' for k in keys) + '</tr></thead><tbody>' + ''.join(
             '<tr>' + ''.join('<td>' + ('Unknown / unavailable' if r.get(k) is None else esc(display_value(r.get(k), k))) + '</td>' for k in keys) + '</tr>' for r in records) + '</tbody></table>'
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><title>Antipolo monthly consultation report</title>'
-            '<style>body{font:14px Segoe UI,system-ui,sans-serif;max-width:1100px;margin:40px auto;padding:20px;color:#16334a}table{border-collapse:collapse;width:100%;font-size:12px}td,th{border:1px solid #ddd;padding:6px;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}@media print{body{margin:0}}</style>'
+            '<style>' + report_font_faces() + 'body{font:14px ' + FONT + ';max-width:1100px;margin:40px auto;padding:20px;color:#16334a}table{border-collapse:collapse;width:100%;font-size:12px}td,th{border:1px solid #ddd;padding:6px;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}@media print{body{margin:0}}</style>'
             '<h1>' + esc(report['block']['icd10_block'] + ' · ' + report['block']['icd10_description']) + '</h1>'
             '<p>As of ' + esc(report['generated_at']) + ' · Source: ' + esc(report['source_file']) + '</p>'
             '<details><summary>Dataset reference</summary>' + esc(report['dataset_signature']) + '</details>'

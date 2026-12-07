@@ -6,7 +6,6 @@ import re
 from dash import dash_table, dcc, html
 from dash.dash_table.Format import Format, Group, Scheme
 
-FONT = 'Segoe UI, system-ui, -apple-system, sans-serif'
 STATUS_LABELS = {
     'not_run': 'Not run', 'running': 'Forecast in progress',
     'hybrid_completed': 'Forecast completed',
