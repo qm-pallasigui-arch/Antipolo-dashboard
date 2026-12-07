@@ -6,6 +6,8 @@ from pathlib import Path
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+FONT_ASSETS = ('Esphimere-Regular.otf', 'Esphimere-SemiBold.otf', 'Esphimere-Bold.otf',
+               'Esphimere-Italic.otf', 'Esphimere-SemiBoldItalic.otf', 'Esphimere-BoldItalic.otf', 'README.txt')
 
 
 def release_files(root):
@@ -13,6 +15,8 @@ def release_files(root):
     files = [root / name for name in ('Dockerfile', '.dockerignore', 'app.py', 'requirements.txt', 'requirements-forecast.txt')]
     files.extend(path for path in (root / 'dashboard').rglob('*')
                  if path.is_file() and path.suffix in ('.py', '.css', '.js') and '__pycache__' not in path.parts)
+    # Include only the selected interface fonts and their author's usage note.
+    files.extend(root / 'dashboard' / 'assets' / 'fonts' / name for name in FONT_ASSETS)
     for path in files:
         if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root):
             raise ValueError('Release sources must be regular files inside the project.')

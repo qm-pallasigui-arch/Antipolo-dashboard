@@ -9,7 +9,7 @@ services:
     autoDeployTrigger: off
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: /bin/sh -c 'python -m dashboard.monthly.deployment --check-database --require-existing-schema && exec gunicorn app:server --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120'
+    dockerCommand: python -m dashboard.monthly.web_runtime
     healthCheckPath: /healthz
     envVars:
       - key: MONTHLY_DATABASE_URL

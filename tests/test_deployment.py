@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from dashboard.monthly import deployment
-from tools.package_deployment import package
+from tools.package_deployment import FONT_ASSETS, package
 
 
 def environment():
@@ -86,14 +86,20 @@ def test_source_package_excludes_credentials_data_and_archives(tmp_path):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('fixture', encoding='utf-8')
+    for name in FONT_ASSETS:
+        path = tmp_path / 'dashboard' / 'assets' / 'fonts' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'font fixture')
+    (path.parent / 'unused.otf').write_bytes(b'excluded font')
     output = tmp_path / 'release.zip'
     result = package(tmp_path, output)
-    assert result['runtime_files'] == 8
+    assert result['runtime_files'] == 8 + len(FONT_ASSETS)
     with zipfile.ZipFile(output) as archive:
         assert set(archive.namelist()) == {'Dockerfile', '.dockerignore', 'app.py', 'requirements.txt',
             'requirements-forecast.txt', 'dashboard/monthly/ui.py', 'dashboard/assets/monthly.css',
-            'dashboard/assets/monthly-ui.js', 'release-manifest.json'}
-        assert len(json.loads(archive.read('release-manifest.json'))) == 8
+            'dashboard/assets/monthly-ui.js', 'release-manifest.json'} | {
+                'dashboard/assets/fonts/' + name for name in FONT_ASSETS}
+        assert len(json.loads(archive.read('release-manifest.json'))) == 8 + len(FONT_ASSETS)
     with pytest.raises(FileExistsError):
         package(tmp_path, output)
 
@@ -103,17 +109,17 @@ def test_source_package_excludes_credentials_data_and_archives(tmp_path):
     (buildspec.parent / '.env').write_text('PRIVATE_SECRET=must-not-be-packaged', encoding='utf-8')
     cloud_output = tmp_path / 'cloud-build.zip'
     cloud = package(tmp_path, cloud_output, include_codebuild=True)
-    assert cloud['runtime_files'] == 9
+    assert cloud['runtime_files'] == 9 + len(FONT_ASSETS)
     with zipfile.ZipFile(cloud_output) as archive:
         assert 'deploy/buildspec.yml' in archive.namelist()
         assert 'deploy/.env' not in archive.namelist()
         assert archive.read('deploy/buildspec.yml') == buildspec.read_bytes()
-        assert len(json.loads(archive.read('release-manifest.json'))) == 9
+        assert len(json.loads(archive.read('release-manifest.json'))) == 9 + len(FONT_ASSETS)
 
     (tmp_path / 'render.yaml').write_text('services: []\n', encoding='utf-8')
     render_output = tmp_path / 'render-build.zip'
     render = package(tmp_path, render_output, include_render=True)
-    assert render['runtime_files'] == 9
+    assert render['runtime_files'] == 9 + len(FONT_ASSETS)
     with zipfile.ZipFile(render_output) as archive:
         assert 'render.yaml' in archive.namelist()
         assert 'deploy/.env' not in archive.namelist()
@@ -149,3 +155,25 @@ def test_existing_schema_flag_implies_probe_and_propagates_failure(monkeypatch, 
     monkeypatch.setattr(deployment, 'check_database', probe)
     assert deployment.main(['--require-existing-schema']) == 1
     assert json.loads(capsys.readouterr().out)['database_probe'] == 'failed'
+
+
+def test_web_runtime_refuses_to_start_after_failed_preflight(monkeypatch):
+    from dashboard.monthly import web_runtime
+    monkeypatch.setattr(web_runtime, 'preflight', lambda flags: 1)
+    monkeypatch.setattr(web_runtime.os, 'execv', lambda *args: pytest.fail('Must not start with invalid cloud settings'))
+    assert web_runtime.main() == 1
+
+
+def test_web_runtime_replaces_process_with_explicit_arguments(monkeypatch):
+    from dashboard.monthly import web_runtime
+    calls = []
+    def preflight(flags):
+        assert flags == ['--check-database', '--require-existing-schema']
+        return 0
+    monkeypatch.setattr(web_runtime, 'preflight', preflight)
+    monkeypatch.setenv('PORT', '12345')
+    monkeypatch.setattr(web_runtime.os, 'execv', lambda executable, args: calls.append((executable, args)))
+    web_runtime.main()
+    assert calls == [(web_runtime.sys.executable,
+                      [web_runtime.sys.executable, '-m', 'gunicorn', 'app:server', '--bind',
+                       '0.0.0.0:12345', '--workers', '1', '--threads', '2', '--timeout', '120'])]

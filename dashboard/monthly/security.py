@@ -14,6 +14,7 @@ from .domain import LIMITATIONS
 from .repositories.batch_repository import BatchRepository
 from .components import panel_header_markup, application_shell_markup
 from .navigation import NAV_PAGES, NAV_LABELS, ROLE_LABELS
+from .typography import FONT_DIRECTORY, FONT_FILES, PUBLIC_FONT_PATHS
 from urllib.parse import quote
 
 PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -117,17 +118,21 @@ def install_security(server, store):
 
     @server.before_request
     def protect():
+        g.monthly_connections = {}
         limit = server.config.get('MAX_CONTENT_LENGTH')
         if limit and request.content_length and request.content_length > limit:
             abort(413)
         g.user = None
+        # These fixed, public font assets are needed on the sign-in screen too.
+        # They contain no account data and must not open a database connection.
+        if request.method in ('GET', 'HEAD') and request.path in PUBLIC_FONT_PATHS:
+            return None
         token = session.get('token')
         if token:
-            with store.connect() as db:
-                row = db.execute('''SELECT u.* FROM users u JOIN sessions s ON u.id=s.user_id
-                    WHERE s.token=? AND s.expires>? AND u.active=1''', (token, time.time())).fetchone()
-                if row:
-                    g.user = dict(row)
+            row = store.select('''SELECT u.* FROM users u JOIN sessions s ON u.id=s.user_id
+                WHERE s.token=? AND s.expires>? AND u.active=1''', (token, time.time()), one=True)
+            if row:
+                g.user = dict(row)
         if request.method == 'POST':
             # Forms use CSRF tokens. Dash JSON uses browser same-origin enforcement
             # plus an exact Origin check; cross-site requests are never accepted.
@@ -154,6 +159,11 @@ def install_security(server, store):
             return redirect('/login')
         return None
 
+    @server.teardown_request
+    def close_connections(error=None):
+        for connections in g.pop('monthly_connections', {}).values():
+            connections.close()
+
     @server.after_request
     def prevent_private_page_caching(response):
         if request.path in ('/login', '/password-help', '/logout', '/account', '/') or request.path.startswith('/_dash'):
@@ -167,6 +177,12 @@ def install_security(server, store):
     @server.get('/monthly-ui.js')
     def monthly_script():
         return send_file(Path(__file__).resolve().parents[1] / 'assets' / 'monthly-ui.js', mimetype='text/javascript')
+
+    @server.get('/monthly-fonts/<filename>')
+    def monthly_font(filename):
+        if filename not in FONT_FILES.values():
+            abort(404)
+        return send_file(FONT_DIRECTORY / filename, mimetype='font/otf', max_age=86400)
 
     @server.route('/login', methods=['GET', 'POST'])
     def login():

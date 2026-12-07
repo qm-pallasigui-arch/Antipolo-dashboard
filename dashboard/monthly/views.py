@@ -134,10 +134,11 @@ def _page_content(store, user, page, dataset, code, horizon=12, notification_sta
                                   html.A('View source provenance in Data & Quality', href='/?module=Data%20%26%20Quality')])],
                                   className='m-span-4 m-panel-stack')], className='m-layout-grid m-help-grid')]
     if page == 'Notifications':
-        notifications = filtered_notifications(store, user, notification_status, notification_type)
+        audience = store.notifications(user)
+        notifications = filtered_notifications(store, user, notification_status, notification_type, notifications=audience)
         if not notifications:
             return [section('Activity', [empty_state('No matching notifications', 'Try another filter, or check back after new activity.')])]
-        notifications = notification_events(store, user, notifications)
+        notifications = notification_events(store, user, notifications, audience=audience)
         groups = {}
         for item in notifications:
             groups.setdefault(timestamp(item['created_at']).split(',')[0], []).append(item)
@@ -289,63 +290,61 @@ def performance_comparison(forecast):
                 className='m-panel m-span-4', id='m-performance-comparison')], className='m-layout-grid m-performance-grid')]
 
 
-def filtered_notifications(store, user, status='all', kind='all'):
-    return [n for n in store.notifications(user)
+def filtered_notifications(store, user, status='all', kind='all', *, notifications=None):
+    notifications = store.notifications(user) if notifications is None else notifications
+    return [n for n in notifications
             if (status == 'all' or status == 'unread' and not n['read_at'] or status == 'read' and n['read_at'])
             and (kind == 'all' or n['type'] == kind)]
 
 
-def notification_events(store, user, visible):
+def notification_events(store, user, visible, *, audience=None):
     """Group only explicit run links or coverage emitted after an activation."""
     coverage = {}
     activation = None
-    for item in reversed(store.notifications(user)):
+    audience = store.notifications(user) if audience is None else audience
+    for item in reversed(audience):
         if item['type'] == 'dataset' and item['title'] == 'Dataset activated':
             activation = item['id']
         if item['type'] == 'data_quality' and 'Reporting coverage' in item['title'] and activation:
             coverage[item['id']] = ('coverage', activation)
     events = {}
-    with store.connect() as db:
-        for item in visible:
-            key = coverage.get(item['id'], ('single', item['id']))
-            text = notification_text(store, item)
-            title = item['title']
-            if key[0] == 'coverage':
-                title = 'Dataset reporting coverage'
-                text = item['title'] + ': ' + text
-            if item['type'] == 'forecast' and item.get('related_record_id'):
-                ref = item['related_record_id']
-                row = db.execute('SELECT payload FROM forecasts WHERE id=?', (ref,)).fetchone()
-                ranking = False
-                if not row:
-                    row = db.execute('SELECT payload FROM rankings WHERE id=?', (ref,)).fetchone()
-                    ranking = True
-                if row:
-                    result = json.loads(row[0])
-                    key = ('forecast', result['forecast_run_group_id'])
-                    title = 'Forecast run'
-                    if ranking:
-                        title += f': {len(result["rankings"])} completed, {len(result.get("failed_blocks", []))} failed'
-                        text = 'Completed blocks: ' + ', '.join(r['icd10_block'] for r in result['rankings']) + '. Failed blocks: ' + (', '.join(result.get('failed_blocks', [])) or 'None') + '.'
-                    else:
-                        text = result['icd10_block'] + ': ' + forecast_outcome(result)
-            if key not in events:
-                events[key] = {**item, 'title': title, 'message': text}
-            else:
-                event = events[key]
-                event['message'] += '\n' + text
-                event['read_at'] = event['read_at'] if item['read_at'] else None
+    results, usernames = store.notification_context(visible)
+    for item in visible:
+        key = coverage.get(item['id'], ('single', item['id']))
+        text = notification_text(item, usernames)
+        title = item['title']
+        if key[0] == 'coverage':
+            title = 'Dataset reporting coverage'
+            text = item['title'] + ': ' + text
+        if item['type'] == 'forecast' and item.get('related_record_id'):
+            ref = item['related_record_id']
+            result, ranking = results.get(ref, ({}, False))
+            # Legacy results have no explicit batch identity. Keep their
+            # original notices separate instead of guessing a shared run.
+            if result.get('forecast_run_group_id'):
+                key = ('forecast', result['forecast_run_group_id'])
+                title = 'Forecast run'
+                if ranking:
+                    title += f': {len(result["rankings"])} completed, {len(result.get("failed_blocks", []))} failed'
+                    text = 'Completed blocks: ' + ', '.join(r['icd10_block'] for r in result['rankings']) + '. Failed blocks: ' + (', '.join(result.get('failed_blocks', [])) or 'None') + '.'
+                else:
+                    text = result['icd10_block'] + ': ' + forecast_outcome(result)
+        if key not in events:
+            events[key] = {**item, 'title': title, 'message': text}
+        else:
+            event = events[key]
+            event['message'] += '\n' + text
+            event['read_at'] = event['read_at'] if item['read_at'] else None
     return list(events.values())
 
 
-def notification_text(store, item):
+def notification_text(item, usernames):
     text = item['message'] or ''
     if item['type'] == 'security' and item['title'] == 'Authorized account created' and ' ' not in text:
         return f'Account “{text}” was created.'
     if item['type'] == 'security' and text.startswith('Account ') and text[8:].isdigit():
-        with store.connect() as db:
-            row = db.execute('SELECT username FROM users WHERE id=?', (int(text[8:]),)).fetchone()
-        return f'Permissions for account “{row[0]}” were updated.' if row else 'Account permissions were updated.'
+        username = usernames.get(int(text[8:]))
+        return f'Permissions for account “{username}” were updated.' if username is not None else 'Account permissions were updated.'
     if item['type'] == 'forecast':
         for status in ('xgboost_insufficient_history', 'xgboost_failed', 'prophet_failed', 'forecast_failed'):
             text = text.removeprefix(status + ': ')
@@ -355,9 +354,10 @@ def notification_text(store, item):
 def grouped_failures(store, dataset, batch=None):
     """Group identical saved causes without inferring a cause from coverage."""
     groups = {}
+    runs = store.latest_model_runs(dataset['dataset_signature'], [block['icd10_block'] for block in dataset['blocks']])
     for block in dataset['blocks']:
         code = block['icd10_block']
-        run = store.latest_model_run(dataset['dataset_signature'], code)
+        run = runs.get(code)
         if not run or run.get('forecast_status') in ('running', 'hybrid_completed'):
             continue
         if batch and run.get('forecast_run_group_id') != batch['id']:

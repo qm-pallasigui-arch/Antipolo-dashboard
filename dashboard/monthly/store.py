@@ -10,7 +10,7 @@ from .domain import DataError, now, parse_upload
 from .data_quality import refresh_dataset
 from .forecasting.config import prototype_mode, load_prototype_config
 from .repositories.forecast_repository import ForecastRepository
-from .repositories.database import postgres_connection, initialize_schema
+from .repositories.database import postgres_connection, initialize_schema, RequestConnections
 
 
 class Store:
@@ -56,7 +56,9 @@ class Store:
     @contextmanager
     def connect(self):
         if self.database_url:
-            with postgres_connection(self.database_url, self.schema) as db:
+            connections = self._request_connections()
+            connection = connections.connect() if connections else postgres_connection(self.database_url, self.schema)
+            with connection as db:
                 yield db
             return
         db = sqlite3.connect(self.path, timeout=30)
@@ -67,6 +69,32 @@ class Store:
                 yield db
         finally:
             db.close()
+
+    def _request_connections(self):
+        from flask import g, has_request_context
+        requests = getattr(g, 'monthly_connections', None) if has_request_context() else None
+        if not self.database_url or requests is None:
+            return None
+        # The security layer owns cleanup, including rejected requests.
+        key = (self.database_url, self.schema)
+        if key not in requests:
+            requests[key] = RequestConnections(*key)
+        return requests[key]
+
+    def select(self, statement, parameters=(), *, one=False):
+        """Execute one trusted SELECT; never use this for writes or locked reads.
+
+        HTTP PostgreSQL reads avoid separate BEGIN/COMMIT network exchanges.
+        Rows are consumed before releasing the connection. No result is cached.
+        Local, worker and other non-request callers retain their existing path.
+        """
+        if statement.split(None, 1)[:1] != ['SELECT'] or ';' in statement:
+            raise ValueError('select() requires one SELECT statement.')
+        connections = self._request_connections()
+        scope = connections.connect(transaction=False) if connections else self.connect()
+        with scope as db:
+            cursor = db.execute(statement, parameters)
+            return cursor.fetchone() if one else cursor.fetchall()
 
     def audit(self, user_id, action, record_id='', db=None):
         if db is None:
@@ -82,25 +110,57 @@ class Store:
                       VALUES (?,?,?,?,?,?,?,?,?)''', (kind, title, message, severity, now(), role, user_id, module, str(record_id)))
 
     def notifications(self, user):
-        with self.connect() as db:
-            return [dict(r) for r in db.execute('''SELECT n.*, r.read_at FROM notifications n LEFT JOIN notification_reads r
+        return [dict(r) for r in self.select('''SELECT n.*, r.read_at FROM notifications n LEFT JOIN notification_reads r
                 ON n.id=r.notification_id AND r.user_id=? WHERE (n.role_target IS NULL OR n.role_target=?)
                 AND (n.user_id IS NULL OR n.user_id=?) ORDER BY n.id DESC''', (user['id'], user['role'], user['id']))]
 
-    def unread_count(self, user):
+    def notification_context(self, visible):
+        """Batch details for server-selected, audience-filtered notification rows.
+
+        Maps live only for this rendering operation; no cross-request cache.
+        """
+        references = {n['related_record_id'] for n in visible
+                      if n['type'] == 'forecast' and n.get('related_record_id')}
+        user_ids = {int(n['message'][8:]) for n in visible if n['type'] == 'security'
+                    and (n['message'] or '').startswith('Account ') and n['message'][8:].isdigit()}
+        if not references and not user_ids:
+            return {}, {}
         with self.connect() as db:
-            return db.execute('''SELECT COUNT(*) FROM notifications n WHERE
+            def lookup(query, identities):
+                values = sorted(identities)
+                rows = {}
+                # Bound parameter counts for both SQLite and PostgreSQL. Values
+                # are bound parameters; only placeholder punctuation is composed.
+                for start in range(0, len(values), 400):
+                    batch = values[start:start + 400]
+                    placeholders = ','.join('?' for _ in batch)
+                    rows.update((row[0], row[1]) for row in db.execute(query + '(' + placeholders + ')', batch))
+                return rows
+
+            forecasts = lookup('SELECT id,payload FROM forecasts WHERE id IN ', references)
+            rankings = lookup('SELECT id,payload FROM rankings WHERE id IN ', references - forecasts.keys())
+            usernames = lookup('SELECT id,username FROM users WHERE id IN ', user_ids)
+        results = {ref: (json.loads(payload), False) for ref, payload in forecasts.items()}
+        results.update({ref: (json.loads(payload), True) for ref, payload in rankings.items()})
+        return results, usernames
+
+    def unread_count(self, user):
+        return self.select('''SELECT COUNT(*) FROM notifications n WHERE
                 (n.role_target IS NULL OR n.role_target=?) AND (n.user_id IS NULL OR n.user_id=?)
                 AND NOT EXISTS (SELECT 1 FROM notification_reads r WHERE r.notification_id=n.id AND r.user_id=?)''',
-                (user['role'], user['id'], user['id'])).fetchone()[0]
+                (user['role'], user['id'], user['id']), one=True)[0]
 
     def state_token(self, user):
         """Small, cross-process change signal; no dataset/model payload decoding."""
-        with self.connect() as db:
-            active = db.execute("SELECT id FROM datasets WHERE state='active'").fetchone()
-            audit = db.execute('SELECT MAX(id) FROM audit').fetchone()[0]
-            notification = db.execute('SELECT MAX(id) FROM notifications').fetchone()[0]
-        return [active[0] if active else None, audit, notification, self.unread_count(user)]
+        row = self.select('''SELECT
+                (SELECT id FROM datasets WHERE state='active') AS active_id,
+                (SELECT MAX(id) FROM audit) AS audit_id,
+                (SELECT MAX(id) FROM notifications) AS notification_id,
+                (SELECT COUNT(*) FROM notifications n WHERE
+                    (n.role_target IS NULL OR n.role_target=?) AND (n.user_id IS NULL OR n.user_id=?)
+                    AND NOT EXISTS (SELECT 1 FROM notification_reads r WHERE r.notification_id=n.id AND r.user_id=?)) AS unread''',
+                (user['role'], user['id'], user['id']), one=True)
+        return [row[i] for i in range(4)]
 
     def mark_read(self, user, notification_ids=None):
         visible = self.notifications(user)
@@ -111,19 +171,16 @@ class Store:
             db.executemany('INSERT OR IGNORE INTO notification_reads VALUES (?,?,?)', [(r['id'], user['id'], now()) for r in visible])
 
     def active(self):
-        with self.connect() as db:
-            row = db.execute("SELECT payload FROM datasets WHERE state='active'").fetchone()
-            return refresh_dataset(json.loads(row[0])) if row else None
+        row = self.select("SELECT payload FROM datasets WHERE state='active'", one=True)
+        return refresh_dataset(json.loads(row[0])) if row else None
 
     def candidate(self, candidate_id):
-        with self.connect() as db:
-            row = db.execute("SELECT payload FROM datasets WHERE id=? AND state='pending'", (candidate_id,)).fetchone()
-            return refresh_dataset(json.loads(row[0])) if row else None
+        row = self.select("SELECT payload FROM datasets WHERE id=? AND state='pending'", (candidate_id,), one=True)
+        return refresh_dataset(json.loads(row[0])) if row else None
 
     def pending(self):
-        with self.connect() as db:
-            return [dict(id=r['id'], uploaded_at=r['uploaded_at'], source_file=json.loads(r['payload'])['source_file'])
-                    for r in db.execute("SELECT id,uploaded_at,payload FROM datasets WHERE state='pending' ORDER BY uploaded_at DESC")]
+        return [dict(id=r['id'], uploaded_at=r['uploaded_at'], source_file=json.loads(r['payload'])['source_file'])
+                for r in self.select("SELECT id,uploaded_at,payload FROM datasets WHERE state='pending' ORDER BY uploaded_at DESC")]
 
     def stage(self, user, raw, filename):
         require_admin(user)
@@ -180,14 +237,16 @@ class Store:
             self.audit(user['id'], 'source_annotation', dataset['dataset_signature'], db)
 
     def notes(self, signature):
-        with self.connect() as db:
-            return [dict(r) for r in db.execute('SELECT note,created_at,user_id FROM notes WHERE signature=?', (signature,))]
+        return [dict(r) for r in self.select('SELECT note,created_at,user_id FROM notes WHERE signature=?', (signature,))]
 
     def latest_forecast(self, signature, block):
         return ForecastRepository(self).latest(signature, block)
 
     def latest_model_run(self, signature, block):
         return ForecastRepository(self).latest_attempt(signature, block)
+
+    def latest_model_runs(self, signature, blocks):
+        return ForecastRepository(self).latest_attempts(signature, blocks)
 
 
 def require_admin(user):

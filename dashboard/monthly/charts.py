@@ -1,7 +1,8 @@
 """Shared chart theme and availability semantics for pages and reports."""
 import plotly.graph_objects as go
 from math import isfinite
-from .components import FONT, STATUS_LABELS as LABELS
+from .components import STATUS_LABELS as LABELS
+from .typography import FONT
 
 SERIES_STYLES = {
     'actual': dict(color='#17685f', dash='solid'),

@@ -3,7 +3,7 @@
 Uses a private application schema through a server-only connection string.
 The small SQL adapter retains existing local SQLite contracts during migration.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import re
 import sqlite3
 
@@ -70,6 +70,52 @@ class PostgresConnection:
         for statement in script.split(';'):
             if statement.strip():
                 self.execute(statement)
+
+
+class RequestConnections:
+    """Reuse transport within one HTTP request, retaining transaction boundaries.
+
+    Nested Store.connect() calls still get independent connections. Nothing is
+    retained between requests, shared between threads, or retried after a write.
+    """
+    def __init__(self, url, schema):
+        self.url, self.schema = url, schema
+        self.connections = []
+        self.idle = []
+
+    @contextmanager
+    def connect(self, *, transaction=True):
+        import psycopg
+        from psycopg import sql
+        connection = next((c for c in reversed(self.idle) if not c.closed), None)
+        if connection is not None:
+            self.idle.remove(connection)
+        else:
+            connection = psycopg.connect(self.url, sslmode='require', connect_timeout=15,
+                                         row_factory=record_factory, autocommit=True)
+            self.connections.append(connection)
+            try:
+                connection.execute(
+                    "SELECT set_config('search_path', %s, false) AS schema_setting, "
+                    "set_config('extra_float_digits', '3', false) AS float_setting",
+                    (sql.Identifier(self.schema).as_string(connection),))
+            except BaseException:
+                connection.close()
+                raise
+        try:
+            # A standalone SELECT already has one atomic statement snapshot.
+            # Writes and multi-statement operations retain explicit transactions.
+            with connection.transaction() if transaction else nullcontext():
+                yield PostgresConnection(connection)
+        finally:
+            if not connection.closed:
+                self.idle.append(connection)
+
+    def close(self):
+        for connection in self.connections:
+            connection.close()
+        self.connections.clear()
+        self.idle.clear()
 
 
 @contextmanager

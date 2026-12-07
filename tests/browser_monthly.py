@@ -67,6 +67,14 @@ def main():
                     assert value['contrast'] >= 4.5, (label, value)
                     assert value['fontSize'] >= 14, (label, value)
                 page.on('pageerror', lambda error: errors.append(str(error)))
+                def verify_font(target):
+                    loaded = target.evaluate('''async () => {
+                        const faces = await Promise.all([400, 600, 700].flatMap(weight =>
+                            ['normal', 'italic'].map(style => document.fonts.load(`${style} ${weight} 15px Esphimere`))));
+                        await document.fonts.ready;
+                        return faces.every(list => list.length === 1 && list[0].status === 'loaded');
+                    }''')
+                    assert loaded, 'Esphimere font files did not load'
                 def capture_final_layout(name):
                     output = ROOT / '.artifacts' / 'layout-final' / os.environ.get('LAYOUT_CAPTURE_STAGE', 'after')
                     output.mkdir(parents=True, exist_ok=True)
@@ -153,6 +161,8 @@ def main():
                 page.goto('http://127.0.0.1:8073/')
                 expect(page.locator('.m-app-header')).to_be_visible()
                 expect(page.get_by_role('heading', level=1)).to_have_text('Sign in')
+                verify_font(page)
+                assert 'Esphimere' in page.locator('#login-username').evaluate('e => getComputedStyle(e).fontFamily')
                 assert page.locator('.m-auth').bounding_box()['width'] == 420
                 assert page.get_by_role('button', name='Sign in', exact=True).bounding_box()['height'] >= 48
                 assert page.locator('#login-username').evaluate('e => getComputedStyle(e).borderColor') == 'rgb(67, 90, 111)'
@@ -319,6 +329,17 @@ def main():
                 with page.expect_download() as downloaded:
                     page.get_by_role('button', name='Download HTML report').click()
                 assert downloaded.value.suggested_filename.endswith('.html')
+                report_path = EVIDENCE / 'esphimere-offline-report.html'
+                downloaded.value.save_as(report_path)
+                offline = browser.new_context(offline=True)
+                try:
+                    report_page = offline.new_page()
+                    report_page.goto(report_path.resolve().as_uri())
+                    verify_font(report_page)
+                    assert 'Esphimere' in report_page.locator('body').evaluate('e => getComputedStyle(e).fontFamily')
+                    expect(report_page.locator('.js-plotly-plot')).to_be_visible()
+                finally:
+                    offline.close()
                 for module in ('Model Performance', 'Notifications', 'Help & About'):
                     navigate(module)
                     expect(page.locator('#m-heading')).to_contain_text(module)

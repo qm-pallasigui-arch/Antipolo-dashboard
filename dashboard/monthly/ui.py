@@ -5,10 +5,10 @@ import logging
 import time
 
 from .repositories.batch_repository import BatchRepository, ACTIVE_STATUSES
-from urllib.parse import quote
 
 from dash import Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
+from plotly.utils import PlotlyJSONEncoder
 
 from .forecast import ForecastService, ModelFailure
 from .reports import build_report, export_csv, export_html
@@ -149,38 +149,48 @@ def install(app, store=None, service=None):
         except (PermissionError, ValueError) as exc:
             return message(str(exc), 'error')
 
-    @app.callback(Output('m-heading', 'children'), Output('m-context', 'style'), Output('m-secondary-layout', 'className'), Input('m-page', 'value'))
-    def heading(page):
-        current_user()
-        return (page_heading(page, DESCRIPTIONS.get(page, '')),
-                {'display': 'none'} if page in ('Notifications', 'Help & About', 'Data & Quality') else {},
-                'm-notifications-layout' if page == 'Notifications' else '')
+    # Public navigation metadata needs no server/database round trip. Data and
+    # actions still pass through authenticated server callbacks on every request.
+    headings = json.dumps({page: page_heading(page, DESCRIPTIONS[page]) for page in PAGES}, cls=PlotlyJSONEncoder)
+    app.clientside_callback(
+        """function(page) {
+            const headings = """ + headings + """;
+            return [headings[page] || headings.Dashboard,
+                    ['Notifications', 'Help & About', 'Data & Quality'].includes(page) ? {display:'none'} : {},
+                    page === 'Notifications' ? 'm-notifications-layout' : ''];
+        }""",
+        Output('m-heading', 'children'), Output('m-context', 'style'), Output('m-secondary-layout', 'className'), Input('m-page', 'value'))
 
-    @app.callback(Output('m-display-options', 'data'), Input('m-horizon', 'value'), Input('m-history-window', 'value'), State('m-display-options', 'data'))
-    def display_options(horizon, history, previous):
-        current_user()
-        value = {'horizon': horizon or 12, 'history': history or 'recent'}
-        return no_update if value == previous else value
+    app.clientside_callback(
+        """function(horizon, history, previous) {
+            const value = {horizon:horizon || 12, history:history || 'recent'};
+            return previous && previous.horizon === value.horizon && previous.history === value.history
+                ? window.dash_clientside.no_update : value;
+        }""",
+        Output('m-display-options', 'data'), Input('m-horizon', 'value'), Input('m-history-window', 'value'), State('m-display-options', 'data'))
 
-    @app.callback(Output('m-notes', 'style'), Output('m-note-form', 'style'), Output('m-note-list', 'children'), Output('m-save-note', 'disabled'),
-                  Input('m-page', 'value'), Input('m-revision', 'data'), Input('m-server-state', 'data'))
-    def annotations(page, _, __):
-        user = current_user()
-        dataset = store.active()
+    def annotations(page, user, dataset):
+        if page != 'Data & Quality':
+            return {'display': 'none'}, {'display': 'none'}, None, True
         notes = store.notes(dataset['dataset_signature']) if dataset and page == 'Data & Quality' else []
         return ({} if page == 'Data & Quality' else {'display': 'none'}, {} if user['role'] == 'admin' else {'display': 'none'},
                 table(notes) if notes else empty_state('No annotations yet', 'Use the Source annotation field above to add a note.' if user['role'] == 'admin' and dataset else 'Activate a dataset before adding notes.' if user['role'] == 'admin' else 'An administrator can add source annotations here.'),
                 not dataset or user['role'] != 'admin')
 
-    @app.callback(Output('m-page', 'value'), Output('m-location', 'search'), Input('m-location', 'search'), Input('m-page', 'value'))
-    def route(search, selected):
-        from urllib.parse import parse_qs
-        if ctx.triggered_id == 'm-page':
-            target = '?module=' + quote(selected if selected in PAGES else 'Dashboard')
-            return no_update, target if target != search else no_update
-        page = parse_qs((search or '').lstrip('?')).get('module', ['Dashboard'])[0]
-        page = page if page in PAGES else 'Dashboard'
-        return page if page != selected else no_update, no_update
+    app.clientside_callback(
+        """function(search, selected) {
+            const pages = """ + json.dumps(PAGES) + """;
+            const noUpdate = window.dash_clientside.no_update;
+            const trigger = window.dash_clientside.callback_context.triggered[0];
+            if (trigger && trigger.prop_id === 'm-page.value') {
+                const target = '?module=' + encodeURIComponent(pages.includes(selected) ? selected : 'Dashboard');
+                return [noUpdate, target !== search ? target : noUpdate];
+            }
+            let page = new URLSearchParams(search || '').get('module') || 'Dashboard';
+            if (!pages.includes(page)) page = 'Dashboard';
+            return [page !== selected ? page : noUpdate, noUpdate];
+        }""",
+        Output('m-page', 'value'), Output('m-location', 'search'), Input('m-location', 'search'), Input('m-page', 'value'))
 
     @app.callback(Output('m-server-state', 'data'), Input('m-poll', 'n_intervals'), State('m-server-state', 'data'))
     def poll(_, previous):
@@ -210,12 +220,17 @@ def install(app, store=None, service=None):
     @app.callback(Output('m-content', 'children'), Output('m-data-controls', 'style'), Output('m-forecast-controls', 'style'),
                   Output('m-report-controls', 'style'), Output('m-notification-controls', 'style'), Output('m-run-button', 'disabled'),
                   Output('m-quality-grid', 'style'), Output('m-coverage', 'children'), Output('m-coverage', 'className'),
-                  Input('m-page', 'value'), Input('m-block', 'value'), Input('m-display-options', 'data'), Input('m-revision', 'data'), Input('m-server-state', 'data'), Input('m-notification-status', 'value'), Input('m-notification-type', 'value'), Input('m-batch-state', 'data'))
-    def render(page, code, display_options, _, __, notification_status, notification_type, batch_state):
+                  Output('m-notes', 'style'), Output('m-note-form', 'style'), Output('m-note-list', 'children'), Output('m-save-note', 'disabled'),
+                  Output('m-preview', 'children'),
+                  Input('m-page', 'value'), Input('m-block', 'value'), Input('m-display-options', 'data'), Input('m-revision', 'data'), Input('m-server-state', 'data'), Input('m-notification-status', 'value'), Input('m-notification-type', 'value'), Input('m-batch-state', 'data'), Input('m-candidate', 'value'))
+    def render(page, code, display_options, _, __, notification_status, notification_type, batch_state, candidate_id):
         horizon = (display_options or {}).get('horizon', 12)
         history_window = (display_options or {}).get('history', 'recent')
         user = current_user()
         triggered = set(ctx.triggered_prop_ids)
+        if triggered == {'m-candidate.value'}:
+            # Selecting a pending upload must not redraw the active-data tables.
+            return (no_update,) * 13 + (preview(candidate_id, page, user),)
         if (triggered == {'m-display-options.data'} and page != 'Forecasting'
                 or triggered <= {'m-notification-status.value', 'm-notification-type.value'} and triggered and page != 'Notifications'
                 or triggered == {'m-block.value'} and page in ('Data & Quality', 'Notifications', 'Help & About')):
@@ -228,16 +243,15 @@ def install(app, store=None, service=None):
                 show(page == 'Reports' and dataset is not None), show(page == 'Notifications'),
                 user['role'] != 'admin' or not block or not service.configured,
                 show(page == 'Data & Quality'), coverage_panel(store, dataset) if page == 'Data & Quality' else None,
-                'm-span-7' if user['role'] == 'admin' else 'm-span-12')
+                'm-span-7' if user['role'] == 'admin' else 'm-span-12',
+                *annotations(page, user, dataset), preview(candidate_id, page, user))
 
     @app.callback(Output('m-activate-button', 'disabled'), Output('m-cancel', 'disabled'), Output('m-reject-button', 'disabled'), Input('m-candidate', 'value'), Input('m-revision', 'data'))
     def pending_actions(candidate_id, _):
         disabled = current_user()['role'] != 'admin' or not candidate_id or not store.candidate(candidate_id)
         return bool(disabled), bool(disabled), bool(disabled)
 
-    @app.callback(Output('m-preview', 'children'), Input('m-candidate', 'value'), Input('m-revision', 'data'), Input('m-page', 'value'))
-    def preview(candidate_id, _, page):
-        user = current_user()
+    def preview(candidate_id, page, user):
         if page != 'Data & Quality':
             return None
         if user['role'] != 'admin' or not candidate_id:

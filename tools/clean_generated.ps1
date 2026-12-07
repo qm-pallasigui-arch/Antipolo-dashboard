@@ -4,7 +4,9 @@ $ErrorActionPreference = 'Stop'
 $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $prefix = $workspace.TrimEnd('\') + '\'
 $targets = @(Get-ChildItem -LiteralPath $workspace -Force -Directory | Where-Object {
-    $_.Name -in @('.artifacts', '.pytest_cache', '__pycache__', '.test-confirm-fix') -or
+    # .artifacts also holds private recovery backups and release checkouts.
+    # It is ignored by Git, but is not safe for blanket deletion.
+    $_.Name -in @('.pytest_cache', '__pycache__', '.test-confirm-fix') -or
     $_.Name -like '.test-reconciliation-*' -or $_.Name -like '.pytest-tmp-*' -or
     $_.Name -like 'pytest-cache-files-*'
 })
