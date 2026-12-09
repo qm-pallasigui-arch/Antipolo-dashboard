@@ -25,7 +25,7 @@ def evaluation_figure(evaluation):
                                    name=label, line=SERIES_STYLES[key]))
     figure.update_layout(xaxis_title='Held-out month', yaxis_title='Consultations', height=500,
                          legend={'orientation': 'h', 'y': -0.3, 'x': 0, 'xanchor': 'left'},
-                         margin={'t': 24, 'b': 160, 'l': 90, 'r': 24})
+                         margin={'t': 24, 'b': 160, 'l': 24, 'r': 24})
     figure.update_xaxes(automargin=True)
     figure.update_yaxes(automargin=True)
     return style_chart(figure)
@@ -39,14 +39,17 @@ def trend_figure(dataset, code, forecast=None, focus_forecast=False):
     for status, symbol, color in [('observed', 'circle', '#17685f'), ('observed_zero', 'diamond-open', '#17685f')]:
         selected = [(d, r) for d, r in zip(dates, rows) if r['observation_status'] == status]
         figure.add_trace(go.Scatter(x=[d for d, _ in selected], y=[r['consultation_count'] for _, r in selected],
-            mode='markers', name=LABELS[status], marker={'symbol': symbol, 'color': color, 'size': 7}, hovertemplate='%{x|%b %Y}<br>%{y:,.0f} consultations<extra>' + LABELS[status] + '</extra>'))
+            mode='markers', name=LABELS[status], showlegend=status != 'observed', marker={'symbol': symbol, 'color': color, 'size': 7}, hovertemplate='%{x|%b %Y}<br>%{y:,.0f} consultations<extra>' + LABELS[status] + '</extra>'))
     for status, color in [('city_report_unavailable', '#b8c4d4'), ('outside_annual_top5', '#e8c688')]:
         for year in range(2016, 2026):
             if any(r['year'] == year and r['observation_status'] == status for r in rows):
                 figure.add_vrect(x0=f'{year}-01-01', x1=f'{year + 1}-01-01', fillcolor=color, opacity=.24, line_width=0, layer='below',
                                  annotation_text='Report unavailable' if status == 'city_report_unavailable' else 'Outside Top Five',
                                  annotation_position='top left', annotation_textangle=-90)
-        figure.add_trace(go.Scatter(x=[None], y=[None], mode='markers', marker={'color': color, 'symbol': 'square'}, name='Months not reported · ' + LABELS[status]))
+        if not any(r['observation_status'] == status for r in rows):
+            continue
+        figure.add_trace(go.Scatter(x=[None], y=[None], mode='markers', marker={'color': color, 'symbol': 'square'},
+                                   name='Report unavailable' if status == 'city_report_unavailable' else 'Outside annual Top 5'))
     if forecast:
         values = forecast['forecast_values']
         if has_intervals(values):
@@ -60,7 +63,7 @@ def trend_figure(dataset, code, forecast=None, focus_forecast=False):
             mode='lines+markers', name='Estimated consultations', line=SERIES_STYLES['hybrid_predictions'], hovertemplate='%{x|%b %Y}<br>%{y:,.1f} estimated consultations<extra></extra>'))
     figure.update_layout(template='plotly_white', xaxis_title='Calendar date', yaxis_title='Consultations',
                          font={'family': FONT, 'size': 14, 'color': '#17324d'},
-                         legend={'orientation': 'h', 'y': -0.3}, margin={'t': 24, 'b': 160, 'l': 90, 'r': 24}, height=500)
+                         legend={'orientation': 'h', 'y': -0.3}, margin={'t': 24, 'b': 160, 'l': 24, 'r': 24}, height=500)
     figure.update_yaxes(automargin=True, tickformat=',.0f')
     figure.update_xaxes(automargin=True)
     if focus_forecast and forecast and forecast['forecast_values']:
