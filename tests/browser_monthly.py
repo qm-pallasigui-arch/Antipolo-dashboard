@@ -75,35 +75,62 @@ def main():
                         return faces.every(list => list.length === 1 && list[0].status === 'loaded');
                     }''')
                     assert loaded, 'Esphimere font files did not load'
+                def verify_section_flow():
+                    failures = page.evaluate('''() => {
+                        const failures = [];
+                        for (const grid of document.querySelectorAll('.m-layout-grid, .m-report-grid, .m-notifications-layout')) {
+                            const available = grid.getBoundingClientRect();
+                            if (!available.width || !available.height) continue;
+                            let previous;
+                            for (const child of grid.children) {
+                                const rect = child.getBoundingClientRect();
+                                if (!rect.width || !rect.height) continue;
+                                if (Math.abs(rect.width - available.width) > 2 ||
+                                    previous && rect.top < previous.bottom - 2)
+                                    failures.push({grid: grid.className, child: child.id || child.className});
+                                previous = rect;
+                            }
+                        }
+                        return failures;
+                    }''')
+                    assert not failures, failures
+                    if page.locator('#m-saved-forecast').count():
+                        for selector in ('#m-saved-forecast', '#m-forecast-controls', '#m-forecast-estimates'):
+                            expect(page.locator(selector)).to_be_visible()
+                        chart = page.locator('#m-saved-forecast').bounding_box()
+                        controls = page.locator('#m-forecast-controls').bounding_box()
+                        values = page.locator('#m-forecast-estimates').bounding_box()
+                        assert controls['y'] >= chart['y'] + chart['height']
+                        assert values['y'] >= controls['y'] + controls['height']
+                        assert abs(chart['width'] - values['width']) < 2
+                        assert page.evaluate('''() => {
+                            const graph = document.querySelector('#m-saved-forecast');
+                            const controls = document.querySelector('#m-forecast-controls');
+                            const values = document.querySelector('#m-forecast-estimates');
+                            return !!(graph.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING)
+                                && !!(controls.compareDocumentPosition(values) & Node.DOCUMENT_POSITION_FOLLOWING);
+                        }''')
                 def capture_final_layout(name):
                     output = ROOT / '.artifacts' / 'layout-final' / os.environ.get('LAYOUT_CAPTURE_STAGE', 'after')
                     output.mkdir(parents=True, exist_ok=True)
                     for width in (1920, 1440, 1024, 768, 375):
                         page.set_viewport_size({'width': width, 'height': 1050})
                         page.wait_for_function('document.documentElement.scrollWidth <= innerWidth + 1')
+                        verify_section_flow()
                         if os.environ.get('LAYOUT_CAPTURE_STAGE') != 'before':
                             if name == 'Notifications':
                                 filters = page.locator('#m-notification-controls').bounding_box()
                                 activity = page.locator('#m-content').bounding_box()
-                                if width >= 1200:
-                                    assert activity['x'] > filters['x'] + filters['width']
-                                    assert activity['width'] > filters['width'] * 2
-                                else:
-                                    assert activity['y'] >= filters['y'] + filters['height']
-                            if name == 'Help-&-About' and width >= 1200:
-                                assert page.locator('.m-help-grid .m-span-8').bounding_box()['width'] > page.locator('.m-help-grid .m-span-4').bounding_box()['width']
+                                assert activity['y'] >= filters['y'] + filters['height']
                             if name == 'Reports':
                                 cards = page.locator('.m-report-grid>.m-panel')
                                 assert cards.count() == 3
                                 boxes = [cards.nth(i).bounding_box() for i in range(3)]
-                                if width > 800:
-                                    assert max(b['y'] for b in boxes) - min(b['y'] for b in boxes) < 2
-                                else:
-                                    assert boxes[1]['y'] >= boxes[0]['y'] + boxes[0]['height']
+                                assert boxes[1]['y'] >= boxes[0]['y'] + boxes[0]['height']
                             if name == 'Security':
                                 create = page.locator('#m-create-account').bounding_box()
                                 manage = page.locator('#m-manage-accounts').bounding_box()
-                                assert (manage['x'] > create['x'] if width >= 1200 else manage['y'] >= create['y'] + create['height'])
+                                assert manage['y'] >= create['y'] + create['height']
                         page.screenshot(path=str(output / f'{name}-{width}.png'), full_page=True)
                     page.set_viewport_size({'width': 1440, 'height': 1050})
                 def capture_phase2(name, phase='layout-phase2', has_plot=True):
@@ -113,6 +140,7 @@ def main():
                     for width in (1920, 1440, 1024, 768, 375):
                         page.set_viewport_size({'width': width, 'height': 1050})
                         page.wait_for_function('document.documentElement.scrollWidth <= innerWidth + 1')
+                        verify_section_flow()
                         if has_plot:
                             page.wait_for_function('document.querySelector("#m-content .js-plotly-plot")?._fullLayout?._size?.h > 150')
                             plot = page.locator('#m-content .js-plotly-plot')
@@ -122,6 +150,8 @@ def main():
                                 assert plot.evaluate('e => e._fullLayout._size.w') >= 150
                         sizes.append({'width': width, 'plot': plot.evaluate('e => e._fullLayout._size') if has_plot else None})
                         page.evaluate('document.activeElement.blur();window.scrollTo(0,0)')
+                        if page.locator('#m-saved-forecast').count():
+                            assert page.locator('#m-saved-forecast .dash-graph').bounding_box()['y'] < page.viewport_size['height']
                         page.screenshot(path=str(output / f'{name}-{width}.png'), full_page=True)
                         if width < 1200:
                             page.locator('#m-menu-toggle').click()
@@ -140,6 +170,8 @@ def main():
                         page.locator('#m-sidebar').get_by_role('link', name=name, exact=True).click()
                     content_name = 'Model Performance & Insights' if name == 'Model Performance' else name
                     expect(page.locator('#m-content > [data-page]')).to_have_attribute('data-page', content_name, timeout=15000)
+                    if name != 'Forecasting':
+                        expect(page.locator('#m-forecast-values')).to_be_empty()
                     expect(page.locator('#m-heading h1')).to_be_focused()
                     expect(page.locator('main')).to_have_count(1)
                     expect(page.locator('nav[aria-label="Main navigation"]')).to_have_count(1)
@@ -301,8 +333,8 @@ def main():
                 expect(page.get_by_role('heading', name='Monthly records', exact=True)).to_be_visible()
                 history_box = page.locator('#m-annual-history').bounding_box()
                 records_box = page.locator('#m-monthly-records').bounding_box()
-                assert abs(history_box['y'] - records_box['y']) < 2
-                assert records_box['x'] > history_box['x'] and records_box['width'] > history_box['width']
+                assert records_box['y'] >= history_box['y'] + history_box['height']
+                assert abs(records_box['width'] - history_box['width']) < 2
                 count_cell = page.locator('td[data-dash-column=consultation_count]').first
                 expect(count_cell).to_have_text('0')
                 assert count_cell.evaluate('e => getComputedStyle(e).textAlign') == 'right'
@@ -355,6 +387,7 @@ def main():
                 page.screenshot(path=str(EVIDENCE / 'headers-forecast-none-mobile.png'), full_page=True)
                 page.set_viewport_size({'width': 1440, 'height': 1050})
                 expect(page.locator('#m-content')).to_contain_text('No completed forecast for the latest model run')
+                expect(page.locator('#m-forecast-values')).to_be_empty()
                 expect(page.locator('#m-run-button')).to_be_enabled()
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#m-run-button').click()
@@ -415,29 +448,33 @@ def main():
                 expect(page.locator('#m-content')).to_contain_text('Forecast period: 2026-01 to 2026-12')
                 page.wait_for_function("document.querySelector('#m-content .js-plotly-plot')?.layout?.xaxis?.range?.[0] === '2025-01-01'")
                 history_radio = page.locator('#m-history-window input[type=radio]').first
-                expect(page.locator('.m-section-heading #m-chart-controls')).to_be_visible()
-                expect(page.locator('#m-saved-forecast > .m-section-heading #m-chart-controls')).to_be_visible()
+                expect(page.locator('#m-saved-forecast #m-chart-controls')).to_be_visible()
+                plot_box = page.locator('#m-saved-forecast .dash-graph').bounding_box()
+                display_box = page.locator('#m-saved-forecast #m-chart-controls').bounding_box()
+                assert display_box['y'] >= plot_box['y'] + plot_box['height']
                 capture_phase2('Forecasting-saved')
                 chart_box = page.locator('#m-saved-forecast').bounding_box()
                 estimates_box = page.locator('#m-forecast-estimates').bounding_box()
-                assert abs(chart_box['y'] - estimates_box['y']) < 2
-                assert chart_box['width'] > estimates_box['width']
+                assert estimates_box['y'] >= chart_box['y'] + chart_box['height']
+                assert abs(chart_box['width'] - estimates_box['width']) < 2
                 history_radio.focus()
                 page.keyboard.press('ArrowRight')
                 page.wait_for_function("document.querySelector('#m-content .js-plotly-plot')?.layout?.xaxis?.autorange !== false && !document.querySelector('#m-content .js-plotly-plot')?.layout?.xaxis?.range?.[0]?.startsWith('2025')")
                 page.locator('#m-history-window').get_by_text('Recent history + forecast', exact=True).click()
                 expect(page.locator('#m-generation-summary')).to_contain_text('Projected Top Five unavailable')
                 expect(page.locator('#m-content')).to_contain_text('Provisional estimates for research use. Not for clinical decisions.')
-                forecast_table = page.locator('#m-content .m-panel').filter(has=page.get_by_role('heading', name='Estimated consultations · first 12 forecast months'))
+                forecast_table = page.locator('#m-forecast-estimates')
                 expect(forecast_table.locator('tbody tr')).to_have_count(12)
                 expect(forecast_table).to_contain_text('2026-12')
                 page.screenshot(path=str(EVIDENCE / 'phase1-forecast-12-months.png'), full_page=True)
                 page.locator('#m-horizon').get_by_text('3 months', exact=True).click()
                 expect(page.locator('#m-content')).to_contain_text('showing 3 months')
+                expect(forecast_table.locator('tbody tr')).to_have_count(3)
                 radio = page.locator('#m-horizon input[type=radio]').first
                 radio.focus()
                 page.keyboard.press('ArrowRight')
                 expect(page.locator('#m-content')).to_contain_text('showing 6 months')
+                expect(forecast_table.locator('tbody tr')).to_have_count(6)
                 page.locator('#m-horizon').get_by_text('3 months', exact=True).click()
                 expect(page.locator('#m-content')).to_contain_text('Prediction intervals are not available')
                 with store.connect() as db:
@@ -463,8 +500,8 @@ def main():
                 expect(page.locator('#m-coverage')).to_contain_text('No monthly observations supplied to the model workflow.')
                 upload_box = page.locator('#m-data-controls').bounding_box()
                 coverage_box = page.locator('#m-coverage').bounding_box()
-                assert abs(upload_box['y'] - coverage_box['y']) < 2
-                assert coverage_box['x'] > upload_box['x'] and coverage_box['width'] > upload_box['width']
+                assert coverage_box['y'] >= upload_box['y'] + upload_box['height']
+                assert abs(coverage_box['width'] - upload_box['width']) < 2
                 page.locator('#m-note').fill('Browser review note; source counts unchanged.')
                 page.get_by_role('button', name='Save annotation', exact=True).click()
                 expect(page.locator('#m-note-list')).to_contain_text('Browser review note; source counts unchanged.')
@@ -489,6 +526,7 @@ def main():
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#m-read-button').click()
                 expect(page.locator('#m-message')).to_contain_text('Visible notifications marked read')
+                expect(page.locator('#m-message')).to_be_visible()
                 read_filter = page.locator('#m-notification-status')
                 read_filter.focus()
                 read_filter.press('Enter')
@@ -497,7 +535,9 @@ def main():
                 expect(read_filter).to_contain_text('Unread')
                 expect(page.locator('#m-content')).to_contain_text('No matching notifications')
                 navigate('Help & About')
+                expect(page.locator('#m-message')).to_be_hidden()
                 navigate('Notifications')
+                expect(page.locator('#m-message')).to_be_visible()
                 expect(page.locator('#m-content')).to_contain_text('No matching notifications')
                 read_filter.focus()
                 read_filter.press('Enter')
@@ -511,10 +551,13 @@ def main():
                 navigate('Model Performance')
                 expect(page.locator('#m-content')).to_contain_text('Prophet baseline')
                 expect(page.locator('#m-content')).to_contain_text('MAE improvement from correction')
+                # Text can be present while dcc.Loading still hides the panels.
+                expect(page.locator('#m-performance-chart')).to_be_visible()
+                expect(page.locator('#m-performance-comparison')).to_be_visible()
                 chart_box = page.locator('#m-performance-chart').bounding_box()
                 comparison_box = page.locator('#m-performance-comparison').bounding_box()
-                assert abs(chart_box['y'] - comparison_box['y']) < 2
-                assert chart_box['width'] > comparison_box['width']
+                assert comparison_box['y'] >= chart_box['y'] + chart_box['height']
+                assert abs(chart_box['width'] - comparison_box['width']) < 2
                 assert page.locator('.m-performance-summary').bounding_box()['y'] < chart_box['y']
                 capture_phase2('Model-Performance', phase='layout-phase3')
                 comparison = page.get_by_text('View comparison values', exact=True)
@@ -525,6 +568,7 @@ def main():
                 page.screenshot(path=str(EVIDENCE / 'monthly-prototype-performance.png'), full_page=True)
                 for module in ('Dashboard', 'Disease Trends', 'Forecasting', 'Model Performance', 'Data & Quality', 'Reports', 'Notifications', 'Help & About'):
                     navigate(module)
+                    verify_section_flow()
                     if module in ('Reports', 'Notifications', 'Help & About'):
                         capture_final_layout(module.replace(' ', '-'))
                     if module == 'Reports':
@@ -554,6 +598,7 @@ def main():
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), page.evaluate("Array.from(document.querySelectorAll('body *')).filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,12).map(e=>({tag:e.tagName,id:e.id,cls:e.className,width:e.getBoundingClientRect().width}))")
                 for module in ('Dashboard', 'Disease Trends', 'Data & Quality', 'Notifications', 'Model Performance', 'Reports', 'Help & About'):
                     navigate(module)
+                    verify_section_flow()
                     expect(page.locator('#m-heading')).to_contain_text(module)
                     page.wait_for_function('document.documentElement.scrollWidth <= innerWidth + 1')
                     page.screenshot(path=str(EVIDENCE / ('phase1-mobile-' + module.replace(' ', '-') + '.png')), full_page=True)

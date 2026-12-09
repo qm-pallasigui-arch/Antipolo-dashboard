@@ -20,6 +20,52 @@ from dashboard.monthly.ui import install
 from tests import test_monthly_system as fixtures
 
 
+def check_notification_transition(page, result):
+    """Sample painted frames while a deliberately slow page callback is pending."""
+    for width in (1440, 390):
+        page.set_viewport_size({'width': width, 'height': 900})
+        page.emulate_media(reduced_motion='reduce' if width == 390 else 'no-preference')
+        for target in ('Notifications', 'Dashboard'):
+            page.wait_for_load_state('networkidle')
+            page.evaluate('''() => {
+                window.layoutFrames = [];
+                window.sampleLayout = true;
+                function sample() {
+                    if (!window.sampleLayout) return;
+                    const shell = document.querySelector('#m-secondary-layout');
+                    const content = document.querySelector('#m-content');
+                    const filters = document.querySelector('#m-notification-controls');
+                    const rendered = content.querySelector('[data-page]')?.dataset.page;
+                    const grid = shell.classList.contains('m-notifications-layout');
+                    const visible = getComputedStyle(filters).display !== 'none';
+                    window.layoutFrames.push({rendered, grid, visible,
+                        width: content.getBoundingClientRect().width,
+                        available: shell.getBoundingClientRect().width,
+                        filterWidth: filters.getBoundingClientRect().width});
+                    requestAnimationFrame(sample);
+                }
+                requestAnimationFrame(sample);
+            }''')
+            if target == 'Notifications':
+                page.locator('#m-notifications-link').click()
+            else:
+                link = page.locator('#m-sidebar').get_by_role('link', name='Dashboard', exact=True)
+                if not link.is_visible():
+                    page.locator('#m-menu-toggle').click()
+                link.click()
+            expect(page.locator('#m-content > [data-page]')).to_have_attribute('data-page', target, timeout=15000)
+            page.wait_for_load_state('networkidle')
+            frames = page.evaluate('() => { window.sampleLayout = false; return window.layoutFrames; }')
+            assert {f['rendered'] for f in frames} == {'Dashboard', 'Notifications'}, frames
+            bad = [f for f in frames if
+                   f['grid'] != (f['rendered'] == 'Notifications')
+                   or f['visible'] != (f['rendered'] == 'Notifications')
+                   or f['width'] < f['available'] - 2]
+            assert not bad, {'viewport': width, 'target': target, 'bad_frames': bad[:3]}
+            result.setdefault('notification_transitions', []).append(
+                {'viewport': width, 'target': target, 'frames_checked': len(frames), 'bad_frames': len(bad)})
+
+
 def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     result = {'scope': 'Synthetic SQLite; 150 ms per Store connection; two callback slots. Not hosted timing.', 'pages': []}
@@ -65,6 +111,8 @@ def main():
                 page.wait_for_load_state('networkidle')
                 # Keep periodic traffic out of the navigation-only measurement.
                 page.evaluate("dash_clientside.set_props('m-poll', {disabled:true}); dash_clientside.set_props('m-batch-poll', {disabled:true})")
+                check_notification_transition(page, result)
+                page.set_viewport_size({'width': 1440, 'height': 900})
                 calls = []
                 page.on('request', lambda r: calls.append(r.post_data_json['output'])
                         if '/_dash-update-component' in r.url else None)
