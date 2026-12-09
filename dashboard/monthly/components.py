@@ -91,7 +91,7 @@ def chart_controls(horizon=12, history='recent', disabled=False):
             dcc.RadioItems(id='m-history-window', options=[{'label': label, 'value': value, 'disabled': disabled} for label, value in
                 [('Recent history + forecast', 'recent'), ('Full history', 'full')]], value=history, className='m-segmented')], disabled=disabled)], className='m-chart-groups'),
         html.P('Available when a completed forecast can be displayed.' if disabled else
-               'Changes the chart and table below; saved forecasts and rankings remain unchanged.', className='m-muted')], id='m-chart-controls')
+               'Changes the displayed chart and monthly values; saved forecasts and rankings remain unchanged.', className='m-muted')], id='m-chart-controls')
 
 
 def ranked_list(rows, names):

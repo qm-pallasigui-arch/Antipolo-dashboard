@@ -185,24 +185,3 @@ window.addEventListener('resize', () => {
   if (innerWidth >= 1200 && document.querySelector('.m-menu-open')) monthlyMenu(false);
 });
 new MutationObserver(monthlyCurrentPage).observe(document.body, {childList:true, subtree:true});
-
-// Stick notification filters only when the full panel fits the viewport.
-// CSS supplies the spacing and responsive breakpoint; no inline styling.
-let monthlyFilterPanel;
-function monthlyFilterFits() {
-  if (!monthlyFilterPanel) return;
-  const gap = parseFloat(getComputedStyle(document.querySelector('.monthly-app')).getPropertyValue('--space-4'));
-  monthlyFilterPanel.classList.toggle('m-sticky-fits', monthlyFilterPanel.offsetHeight > 0 && monthlyFilterPanel.offsetHeight + gap * 2 < innerHeight);
-}
-const monthlyFilterResize = new ResizeObserver(monthlyFilterFits);
-function monthlyWatchFilters() {
-  const panel = document.getElementById('m-notification-controls');
-  if (panel && panel !== monthlyFilterPanel) {
-    monthlyFilterResize.disconnect();
-    monthlyFilterPanel = panel;
-    monthlyFilterResize.observe(panel);
-  }
-}
-new MutationObserver(monthlyWatchFilters).observe(document.body, {childList:true, subtree:true});
-window.addEventListener('resize', monthlyFilterFits);
-monthlyWatchFilters();

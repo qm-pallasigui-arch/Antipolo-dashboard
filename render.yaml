@@ -6,7 +6,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    autoDeployTrigger: off
+    autoDeployTrigger: commit
     dockerfilePath: ./Dockerfile
     dockerContext: .
     dockerCommand: python -m dashboard.monthly.web_runtime
