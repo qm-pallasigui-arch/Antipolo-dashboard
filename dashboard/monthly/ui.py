@@ -56,6 +56,15 @@ def install(app, store=None, service=None):
             html.Label('Source annotation', htmlFor='m-note'), dcc.Textarea(id='m-note', title='Record a researcher note without changing official values.'),
             html.P('Record a researcher note without changing official values.', id='m-note-help', className='m-muted'),
             button('Save annotation', 'm-save-note', 'secondary')], id='m-note-form'), html.Div(id='m-note-list')], id='m-notes', style={'display': 'none'}),
+        section('Download a report', [html.Div([section(title, [html.P(description), button(label, identity, variant)]) for title, description, label, identity, variant in [
+            ('HTML report', 'Readable and printable report for the selected group, including overall projected rankings.', 'Download HTML report', 'm-report-html', 'primary'),
+            ('Research data (JSON)', 'Structured selected-group results, model details and overall projected rankings.', 'Download research data (JSON)', 'm-report-json', 'secondary'),
+            ('CSV values', 'Selected-group monthly history and saved forecasts, with explicit availability labels.', 'Download CSV values', 'm-report-csv', 'secondary')]], className='m-report-grid')], id='m-report-controls', style={'display': 'none'}),
+        html.Div([section('Filter notifications', [html.Label('Read status', htmlFor='m-notification-status'),
+            dcc.Dropdown(id='m-notification-status', options=[{'label': label, 'value': value} for value, label in [('all', 'All statuses'), ('unread', 'Unread'), ('read', 'Read')]], value='all', clearable=False),
+            html.Label('Category', htmlFor='m-notification-type'), dcc.Dropdown(id='m-notification-type', options=[{'label': label, 'value': value} for value, label in [('all', 'All categories'), ('security', 'Accounts and security'), ('dataset', 'Dataset updates'), ('data_quality', 'Data quality'), ('forecast', 'Forecasts'), ('report', 'Reports'), ('system', 'System')]], value='all', clearable=False),
+            confirm_action('Mark visible notifications read', 'm-read', 'Mark notifications matching the current filters as read?', 'secondary')], id='m-notification-controls', style={'display': 'none'}),
+        dcc.Loading(html.Div(html.Div(chart_controls(), hidden=True), id='m-content'), type='circle', delay_show=200)], id='m-secondary-layout'),
         section('Forecast controls', [dcc.Loading(html.Div(id='m-forecast-feedback', role='status', **{'aria-live': 'polite'}), delay_show=200),
             html.Div(id='m-stop-feedback'),
             button('Cancel forecast', 'm-stop-button', 'secondary', disabled=True),
@@ -66,15 +75,7 @@ def install(app, store=None, service=None):
             'Generating again regenerates all seven groups. Overall rankings use all 12 forecast months.',
             right=html.Fieldset(confirm_action('Generate forecasts and rankings', 'm-run', 'Generate a new forecast attempt for all seven groups? Existing results are retained; the latest attempt will be shown.'), id='m-run-fieldset', className='m-run-fieldset'),
             id='m-forecast-controls', className='m-panel m-generation-strip', style={'display': 'none'}),
-        section('Download a report', [html.Div([section(title, [html.P(description), button(label, identity, variant)]) for title, description, label, identity, variant in [
-            ('HTML report', 'Readable and printable report for the selected group, including overall projected rankings.', 'Download HTML report', 'm-report-html', 'primary'),
-            ('Research data (JSON)', 'Structured selected-group results, model details and overall projected rankings.', 'Download research data (JSON)', 'm-report-json', 'secondary'),
-            ('CSV values', 'Selected-group monthly history and saved forecasts, with explicit availability labels.', 'Download CSV values', 'm-report-csv', 'secondary')]], className='m-report-grid')], id='m-report-controls', style={'display': 'none'}),
-        html.Div([section('Filter notifications', [html.Label('Read status', htmlFor='m-notification-status'),
-            dcc.Dropdown(id='m-notification-status', options=[{'label': label, 'value': value} for value, label in [('all', 'All statuses'), ('unread', 'Unread'), ('read', 'Read')]], value='all', clearable=False),
-            html.Label('Category', htmlFor='m-notification-type'), dcc.Dropdown(id='m-notification-type', options=[{'label': label, 'value': value} for value, label in [('all', 'All categories'), ('security', 'Accounts and security'), ('dataset', 'Dataset updates'), ('data_quality', 'Data quality'), ('forecast', 'Forecasts'), ('report', 'Reports'), ('system', 'System')]], value='all', clearable=False),
-            confirm_action('Mark visible notifications read', 'm-read', 'Mark notifications matching the current filters as read?', 'secondary')], id='m-notification-controls', style={'display': 'none'}),
-        dcc.Loading(html.Div(html.Div(chart_controls(), hidden=True), id='m-content'), type='circle', delay_show=200)], id='m-secondary-layout')])
+        dcc.Loading(html.Div(id='m-forecast-values'), type='circle', delay_show=200)])
 
     @app.callback(Output('m-generation-summary', 'children'), Output('m-generation-elapsed', 'children'), Output('m-run-fieldset', 'disabled'),
                   Output('m-batch-state', 'data'), Output('m-stop-button', 'disabled'), Output('m-batch-poll', 'interval'),
@@ -156,10 +157,16 @@ def install(app, store=None, service=None):
         """function(page) {
             const headings = """ + headings + """;
             return [headings[page] || headings.Dashboard,
-                    ['Notifications', 'Help & About', 'Data & Quality'].includes(page) ? {display:'none'} : {},
-                    page === 'Notifications' ? 'm-notifications-layout' : ''];
+                    ['Notifications', 'Help & About', 'Data & Quality'].includes(page) ? {display:'none'} : {}];
         }""",
-        Output('m-heading', 'children'), Output('m-context', 'style'), Output('m-secondary-layout', 'className'), Input('m-page', 'value'))
+        Output('m-heading', 'children'), Output('m-context', 'style'), Input('m-page', 'value'))
+
+    app.clientside_callback(
+        """function(feedback, page) {
+            const origin = feedback && feedback.props && feedback.props['data-feedback-page'];
+            return origin && origin !== page ? {display:'none'} : {};
+        }""",
+        Output('m-message', 'style'), Input('m-message', 'children'), Input('m-page', 'value'))
 
     app.clientside_callback(
         """function(horizon, history, previous) {
@@ -221,7 +228,7 @@ def install(app, store=None, service=None):
                   Output('m-report-controls', 'style'), Output('m-notification-controls', 'style'), Output('m-run-button', 'disabled'),
                   Output('m-quality-grid', 'style'), Output('m-coverage', 'children'), Output('m-coverage', 'className'),
                   Output('m-notes', 'style'), Output('m-note-form', 'style'), Output('m-note-list', 'children'), Output('m-save-note', 'disabled'),
-                  Output('m-preview', 'children'),
+                  Output('m-preview', 'children'), Output('m-secondary-layout', 'className'), Output('m-forecast-values', 'children'),
                   Input('m-page', 'value'), Input('m-block', 'value'), Input('m-display-options', 'data'), Input('m-revision', 'data'), Input('m-server-state', 'data'), Input('m-notification-status', 'value'), Input('m-notification-type', 'value'), Input('m-batch-state', 'data'), Input('m-candidate', 'value'))
     def render(page, code, display_options, _, __, notification_status, notification_type, batch_state, candidate_id):
         horizon = (display_options or {}).get('horizon', 12)
@@ -230,7 +237,7 @@ def install(app, store=None, service=None):
         triggered = set(ctx.triggered_prop_ids)
         if triggered == {'m-candidate.value'}:
             # Selecting a pending upload must not redraw the active-data tables.
-            return (no_update,) * 13 + (preview(candidate_id, page, user),)
+            return (no_update,) * 13 + (preview(candidate_id, page, user), no_update, no_update)
         if (triggered == {'m-display-options.data'} and page != 'Forecasting'
                 or triggered <= {'m-notification-status.value', 'm-notification-type.value'} and triggered and page != 'Notifications'
                 or triggered == {'m-block.value'} and page in ('Data & Quality', 'Notifications', 'Help & About')):
@@ -238,13 +245,18 @@ def install(app, store=None, service=None):
         dataset = store.active()
         block = next((b for b in dataset['blocks'] if b['icd10_block'] == code), None) if dataset else None
         show = lambda condition: {} if condition else {'display': 'none'}
-        return (page_content(store, user, page, dataset, code, horizon or 12, notification_status, notification_type, history_window),
+        content, values = page_content(store, user, page, dataset, code, horizon or 12,
+                                      notification_status, notification_type, history_window, split_forecast=True)
+        return (content,
                 show(page == 'Data & Quality' and user['role'] == 'admin'), show(page == 'Forecasting'),
                 show(page == 'Reports' and dataset is not None), show(page == 'Notifications'),
                 user['role'] != 'admin' or not block or not service.configured,
                 show(page == 'Data & Quality'), coverage_panel(store, dataset) if page == 'Data & Quality' else None,
                 'm-span-7' if user['role'] == 'admin' else 'm-span-12',
-                *annotations(page, user, dataset), preview(candidate_id, page, user))
+                *annotations(page, user, dataset), preview(candidate_id, page, user),
+                # Switch the grid with its content and filters. Switching it in
+                # the navigation callback squeezes the old page into column one.
+                'm-notifications-layout' if page == 'Notifications' else '', values)
 
     @app.callback(Output('m-activate-button', 'disabled'), Output('m-cancel', 'disabled'), Output('m-reject-button', 'disabled'), Input('m-candidate', 'value'), Input('m-revision', 'data'))
     def pending_actions(candidate_id, _):
@@ -327,7 +339,9 @@ def install(app, store=None, service=None):
             text = 'System failure. The operation could not be completed; check server logs.'
         # Release the base64 file after staging; later actions must not resend it.
         feedback = message(text, tone)
-        return ('' if trigger == 'm-run' else feedback, (revision or 0) + 1, download, candidate,
+        origin = ('Reports' if trigger in ('m-report-html', 'm-report-json', 'm-report-csv')
+                  else 'Notifications' if trigger == 'm-read' else 'Data & Quality')
+        return ('' if trigger == 'm-run' else html.Div(feedback, **{'data-feedback-page': origin}), (revision or 0) + 1, download, candidate,
                 None if trigger == 'm-upload' else no_update, feedback if trigger == 'm-run' else no_update)
 
     return store, service

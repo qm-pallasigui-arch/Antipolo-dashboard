@@ -100,13 +100,19 @@ def no_data(page, user):
     return [section('Get started with monthly data', [state]), provenance()]
 
 
-def page_content(store, user, page, dataset, code, horizon=12, notification_status='all', notification_type='all', history_window='recent'):
+def page_content(store, user, page, dataset, code, horizon=12, notification_status='all', notification_type='all', history_window='recent', *, split_forecast=False):
+    """Optionally separate values so persistent run controls can sit after the chart."""
     notice = [message(PUBLIC_NOTICE, 'warning')] if dataset and store.is_prototype and page in (
         'Dashboard', 'Forecasting', 'Model Performance & Insights', 'Reports') else []
     content = _page_content(store, user, page, dataset, code, horizon, notification_status, notification_type, history_window)
+    values = []
+    if split_forecast and page == 'Forecasting':
+        values = [part for part in content if getattr(part, 'id', None) == 'm-forecast-estimates']
+        content = [part for part in content if getattr(part, 'id', None) != 'm-forecast-estimates']
     if page != 'Forecasting' or not dataset:
         content.append(html.Div(chart_controls(horizon, history_window, disabled=True), hidden=True))
-    return [html.Div(notice + content, **{'data-page': page})]
+    main = [html.Div(notice + content, **{'data-page': page})]
+    return (main, values) if split_forecast else main
 
 
 def _page_content(store, user, page, dataset, code, horizon=12, notification_status='all', notification_type='all', history_window='recent'):
@@ -195,18 +201,20 @@ def _page_content(store, user, page, dataset, code, horizon=12, notification_sta
         shown = {**forecast, 'forecast_values': forecast['forecast_values'][:horizon],
                  'baseline_forecast': forecast.get('baseline_forecast', [])[:horizon]}
         values = shown['forecast_values']
-        return [html.Div([section('Saved forecast · active dataset', [
-            html.P(f'Last generated: {timestamp(forecast["forecast_created_at"])} · Forecast period: {forecast["forecast_values"][0]["month"]} to {forecast["forecast_values"][-1]["month"]} · showing {horizon} months'),
+        return [section('Saved forecast · active dataset', [
+            html.P(f'Forecast period: {forecast["forecast_values"][0]["month"]} to {forecast["forecast_values"][-1]["month"]} · showing {horizon} months'),
+            trend_chart(dataset, code, shown, focus_forecast=history_window != 'full'),
+            html.P('Prediction intervals are not available for this model run. The line shows point estimates only.', className='m-muted')
+                if not has_intervals(values) else html.P('The shaded band shows the prediction interval supplied with this run.'),
+            chart_controls(horizon, history_window),
+            html.P('Last generated: ' + timestamp(forecast['forecast_created_at'])),
             html.P('Last observed month: ' + str(forecast.get('training_cutoff') or 'Unavailable')),
             html.P('The displayed estimates belong to the latest completed attempt. Generating again refreshes all seven disease groups.'),
-            *forecast_warnings(forecast), trend_chart(dataset, code, shown, focus_forecast=history_window != 'full'),
-            html.P('Prediction intervals are not available for this model run. The line shows point estimates only.', className='m-muted')
-                if not has_intervals(values) else html.P('The shaded band shows the prediction interval supplied with this run.')],
-                right=chart_controls(horizon, history_window), className='m-panel m-span-8', id='m-saved-forecast'),
+            *forecast_warnings(forecast)], className='m-panel m-span-8', id='m-saved-forecast'),
             section(f'Estimated consultations · first {horizon} forecast months', [table(values, ['month', 'consultation_count']),
                 disclosure('Source and calculation details', [html.P('Last observed month: ' + forecast['training_cutoff']),
                     html.P('Forecast run: ' + forecast['forecast_run_id']), html.Code(forecast['dataset_signature'])])],
-                className='m-panel m-span-4', id='m-forecast-estimates')], className='m-layout-grid m-forecast-grid')]
+                className='m-panel m-span-4', id='m-forecast-estimates')]
     if page == 'Model Performance & Insights':
         details = ({k: forecast.get(k) for k in ('forecast_run_id', 'model_label', 'n_observations',
                     'horizon_months', 'model_metadata', 'evaluation', 'warnings')} if forecast else {'status': 'not_available'})

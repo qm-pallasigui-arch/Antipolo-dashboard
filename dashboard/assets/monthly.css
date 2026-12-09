@@ -260,22 +260,21 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
 .monthly-app .m-page-heading h1{font-size:22px;letter-spacing:normal;margin:0 0 var(--space-2)}
 .m-shell .m-page-controls{min-width:0}
 .m-shell .m-page-controls label{display:block;margin-bottom:var(--space-2)}
-.m-shell .m-layout-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--space-4)}
+/* Major sections follow one reading column; KPI groups retain their own grid. */
+.m-shell .m-layout-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
 .m-shell .m-layout-grid>*{min-width:0}
 .m-shell .m-layout-grid .m-panel{margin:0}
-.m-shell .m-layout-grid>div>.m-panel{height:100%}
+.m-shell .m-layout-grid>div>.m-panel{height:auto}
 /* Dash responsive graphs inject height:100%; give them the existing chart height. */
 .m-shell .dash-graph{height:500px!important}
-.m-shell .m-span-8{grid-column:span 8}.m-shell .m-span-4{grid-column:span 4}.m-shell .m-span-12{grid-column:span 12}
-.m-shell .m-span-5{grid-column:span 5}.m-shell .m-span-7{grid-column:span 7}
+.m-shell :is(.m-span-4,.m-span-5,.m-span-7,.m-span-8,.m-span-12){grid-column:1 / -1}
 .m-shell .m-panel-stack{display:flex;flex-direction:column;gap:var(--space-4)}
 .m-shell .m-help-grid{align-items:start}
 .m-shell .m-help-grid>div>.m-panel{height:auto}
-.m-shell .m-notifications-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);gap:var(--space-4);align-items:start}
+.m-shell .m-notifications-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4);align-items:start}
 .m-shell .m-notifications-layout>*{min-width:0}
 .m-shell .m-notifications-layout>#m-notification-controls{margin:0}
-.m-shell .m-notifications-layout>#m-notification-controls.m-sticky-fits{position:sticky;top:var(--space-4)}
-.m-shell .m-report-grid{gap:var(--space-4)}
+.m-shell .m-report-grid{grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
 .m-shell .m-report-grid>.m-panel{margin:0;display:flex;flex-direction:column;align-items:start}
 .m-shell .m-report-grid>.m-panel>.m-button{margin-top:auto}
 .m-shell .m-account-layout{max-width:none}
@@ -289,7 +288,6 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
 .m-shell .m-generation-strip>.m-section-heading{margin:0;padding:0;border:0}
 .m-shell .m-generation-strip>.m-section-heading p{margin-bottom:0}
 .m-shell .m-generation-strip :is(#m-forecast-feedback,#m-generation-status):not(:empty){margin-top:var(--space-3)}
-.m-shell .m-forecast-grid .m-panel-heading-slot{flex-basis:100%}
 .m-shell .m-quality-grid,.m-shell .m-performance-grid{margin-bottom:var(--space-4);align-items:start}
 .m-shell .m-quality-grid>div>.m-panel{height:auto}
 .m-shell .m-kpi-strip.m-performance-summary .m-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -302,20 +300,13 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
 .m-shell main,.m-shell #m-content,.m-shell .js-plotly-plot{min-width:0;max-width:100%}
 .m-shell .m-auth{margin:0 auto var(--space-4)}
 .m-shell .m-account-heading{margin-bottom:var(--space-4)}
-.m-shell .m-span-8 .m-table{max-width:75ch}
 .monthly-app.m-login-shell>main{width:100%;max-width:420px;margin:auto 0}
 @media(max-width:1199px){
- .m-shell .m-notifications-layout{grid-template-columns:minmax(0,1fr)}
- .m-shell .m-notifications-layout>#m-notification-controls.m-sticky-fits{position:static}
- .m-shell .m-security-grid>.m-panel{grid-column:span 12}
  .m-shell .m-workspace{margin-left:0}
  .m-shell .m-sidebar{display:none}
  .m-shell #m-menu-toggle,.m-shell #m-menu-close{display:block}
  .m-shell #m-menu-close{margin:0 var(--space-3) var(--space-3);background:var(--m-surface)}
  .m-shell.m-menu-open .m-sidebar{display:block;width:min(var(--m-sidebar-width),100%);box-shadow:0 0 0 100vmax color-mix(in srgb,var(--m-navy) 60%,transparent)}
- .m-shell .m-span-8,.m-shell .m-span-4,.m-shell .m-span-5,.m-shell .m-span-7{grid-column:span 6}
- .m-shell .m-forecast-grid>.m-panel{grid-column:span 12}
- .m-shell .m-performance-grid>.m-panel{grid-column:span 12}
  .m-shell .m-kpi-strip .m-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:799px){
@@ -325,7 +316,6 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
  .m-shell .m-topbar{flex-wrap:wrap;gap:var(--space-2)}
  .m-shell .m-topbar .m-header-tools{width:100%;justify-content:flex-end}
  .m-shell .m-page-header{grid-template-columns:minmax(0,1fr);gap:var(--space-3)}
- .m-shell .m-span-8,.m-shell .m-span-4,.m-shell .m-span-5,.m-shell .m-span-7{grid-column:span 12}
  .m-shell .m-layout-grid .m-panel{padding:var(--space-3)}
  .monthly-app .m-panel--featured>.m-section-heading{margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) var(--space-3);padding:var(--space-3)}
  .m-shell .m-kpi-strip .m-metric-grid{grid-template-columns:minmax(0,1fr)}
