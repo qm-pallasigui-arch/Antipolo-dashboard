@@ -113,7 +113,7 @@ def main():
                 def capture_final_layout(name):
                     output = ROOT / '.artifacts' / 'layout-final' / os.environ.get('LAYOUT_CAPTURE_STAGE', 'after')
                     output.mkdir(parents=True, exist_ok=True)
-                    for width in (1920, 1440, 1024, 768, 375):
+                    for width in (1920, 1440, 1024, 768, 375, 320):
                         page.set_viewport_size({'width': width, 'height': 1050})
                         page.wait_for_function('document.documentElement.scrollWidth <= innerWidth + 1')
                         verify_section_flow()
@@ -123,21 +123,23 @@ def main():
                                 activity = page.locator('#m-content').bounding_box()
                                 assert activity['y'] >= filters['y'] + filters['height']
                             if name == 'Reports':
-                                cards = page.locator('.m-report-grid>.m-panel')
+                                cards = page.locator('.m-report-grid>.m-report-option')
                                 assert cards.count() == 3
+                                scope = page.get_by_role('heading', name='Report scope').bounding_box()
+                                assert scope['y'] < cards.first.bounding_box()['y']
                                 boxes = [cards.nth(i).bounding_box() for i in range(3)]
                                 assert boxes[1]['y'] >= boxes[0]['y'] + boxes[0]['height']
                             if name == 'Security':
                                 create = page.locator('#m-create-account').bounding_box()
                                 manage = page.locator('#m-manage-accounts').bounding_box()
-                                assert manage['y'] >= create['y'] + create['height']
+                                assert create['y'] >= manage['y'] + manage['height']
                         page.screenshot(path=str(output / f'{name}-{width}.png'), full_page=True)
                     page.set_viewport_size({'width': 1440, 'height': 1050})
                 def capture_phase2(name, phase='layout-phase2', has_plot=True):
                     output = ROOT / '.artifacts' / phase / 'after'
                     output.mkdir(parents=True, exist_ok=True)
                     sizes = []
-                    for width in (1920, 1440, 1024, 768, 375):
+                    for width in (1920, 1440, 1024, 768, 375, 320):
                         page.set_viewport_size({'width': width, 'height': 1050})
                         page.wait_for_function('document.documentElement.scrollWidth <= innerWidth + 1')
                         verify_section_flow()
@@ -256,6 +258,8 @@ def main():
                 page.wait_for_load_state('load')
                 expect(page.locator('.m-auth')).to_contain_text('Manage accounts')
                 capture_final_layout('Security')
+                page.get_by_text('Edit permissions for researcher', exact=True).click()
+                page.get_by_text('Edit permissions for viewer', exact=True).click()
                 own_account = page.locator('.m-user-row').first
                 expect(own_account.locator('select[name=role]')).to_be_disabled()
                 expect(own_account.locator('select[name=active]')).to_be_disabled()
@@ -336,11 +340,11 @@ def main():
                 assert records_box['y'] >= history_box['y'] + history_box['height']
                 assert abs(records_box['width'] - history_box['width']) < 2
                 count_cell = page.locator('td[data-dash-column=consultation_count]').first
-                expect(count_cell).to_have_text('0')
+                expect(count_cell).to_have_text('4')
                 assert count_cell.evaluate('e => getComputedStyle(e).textAlign') == 'right'
                 count_header = page.locator('th[data-dash-column=consultation_count]').first
                 assert count_header.evaluate('e => getComputedStyle(e).textAlign') == 'right'
-                expect(page.locator('td[data-dash-column=month]').first).to_have_text('January')
+                expect(page.locator('td[data-dash-column=month]').first).to_have_text('December')
                 assert page.locator('td[data-dash-column=month]').first.evaluate('e => getComputedStyle(e).textAlign') == 'left'
                 paged_sort = count_header.get_by_role('button', name='Sort by Consultations', exact=True)
                 page.keyboard.press('Tab')
@@ -445,6 +449,7 @@ def main():
                 expect(page.locator('#m-generation-status')).not_to_contain_text('xgboost_insufficient_history')
                 expect(page.locator('#m-generation-status [role=timer]')).to_have_attribute('aria-live', 'off')
                 expect(page.locator('#m-generation-summary .m-notice--warning')).to_be_visible()
+                expect(page.locator('#m-forecast-feedback')).to_be_hidden()
                 expect(page.locator('#m-content')).to_contain_text('Forecast period: 2026-01 to 2026-12')
                 page.wait_for_function("document.querySelector('#m-content .js-plotly-plot')?.layout?.xaxis?.range?.[0] === '2025-01-01'")
                 history_radio = page.locator('#m-history-window input[type=radio]').first
@@ -495,6 +500,9 @@ def main():
                     assert ranking_rows.nth(index).get_attribute('aria-label').startswith(f'Rank {index + 1} of 2,')
                 expect(page.locator('.m-ranking-list .m-sort-button')).to_have_count(0)
                 assert page.locator('#m-context').bounding_box()['y'] < page.locator('.m-ranking-card').bounding_box()['y']
+                assert page.locator('#m-overview-trend').bounding_box()['y'] < page.locator('.m-ranking-card').bounding_box()['y']
+                expect(page.locator('#m-data-status')).to_contain_text('December 2025')
+                assert not any(trace['name'] == 'Estimated consultations' for trace in page.locator('#m-overview-trend .js-plotly-plot').evaluate('e => e.data'))
                 page.screenshot(path=str(EVIDENCE / 'phase1-incomplete-ranking.png'), full_page=True)
                 navigate('Data & Quality')
                 expect(page.locator('#m-coverage')).to_contain_text('No monthly observations supplied to the model workflow.')
@@ -522,7 +530,7 @@ def main():
                 measure_text(page.locator('.m-activity-item small').first, 'Notification timestamp')
                 page.once('dialog', lambda dialog: dialog.dismiss())
                 page.locator('#m-read-button').click()
-                expect(page.locator('#m-content .m-badge').first).to_have_text('Unread')
+                expect(page.locator('#m-content .m-badge').filter(has_text='Unread').first).to_be_visible()
                 page.once('dialog', lambda dialog: dialog.accept())
                 page.locator('#m-read-button').click()
                 expect(page.locator('#m-message')).to_contain_text('Visible notifications marked read')
