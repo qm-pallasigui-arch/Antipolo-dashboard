@@ -34,6 +34,12 @@ Forecasting follows the approved reading and DOM order: saved-result graph, Gene
 
 ## Usage
 
+The Dashboard prioritizes monitoring: selected-group observations and the historical chart precede dataset status and projected rankings. Its trend chart contains observed data only; forecasts remain in their explicitly labeled sections. Dataset currency uses the latest non-null observation across groups, including reported zero, and is separate from upload time. Model-attempt status is labeled as selected-group status; batch progress explicitly covers all seven groups.
+
+Reports shows scope and provisional status before download actions. Download options share one panel with compact separated rows. Notifications uses a wrapping filter row above the activity list, and textual review badges accompany warning/error events and password-reset requests. The seven-group summary and highest severity survive notification timestamp ties regardless of arrival order. Forecast submission feedback is hidden only when its matching batch reaches a terminal state; errors and new requests remain visible.
+
+Disease Trends lists monthly records most recent first; source order and stored values are unchanged. Data & Quality labels upload, review and activation steps, while provenance and raw observations are disclosed on demand. Help starts with practical tasks. Account management precedes account creation, with permission editing and password resets in separate disclosures. Sign-in branding and form are grouped together, and password help explicitly describes administrator-assisted recovery.
+
 Model Performance leads with its plain-language evaluation summary and metrics, followed by the full-width chart and comparison section. The shared evaluation chart puts its legend below the plot to preserve mobile plotting width. Data & Quality places persistent upload/review controls above active coverage; viewers receive coverage without administrator controls. Annotations remain with their form, followed by provenance and normalized observations.
 
 ```python
@@ -56,6 +62,18 @@ Sign-in and password help reuse the shared auth panel, notices, navy/teal tokens
 Forgot password sends an in-app notification visible only to administrators. The public response does not confirm account existence, and requests for the same account within 15 minutes are combined. Security / Accounts provides a password-reset disclosure requiring identity verification and confirmation; resetting revokes sessions and clears login failures. Administrators must use an established contact channel to verify identity and share the new password securely. This is assisted recovery, not automatic email delivery; an accessible administrator is required. Passwords are never included in notifications.
 
 ## Verification
+
+### Staff workflow refinement — 10 December 2026
+
+The owner selected **monitor consultation trends and data status** as the primary task. The design interview reused the established administrator/viewer roles, single-column sections, desktop/mobile requirements, loading/error/empty/disabled states, keyboard and reduced-motion requirements, and shared components. Forecasting retains graph → controls/progress → monthly values. No new dependencies, model settings, evaluation splits, data exclusions, or deployment settings were introduced.
+
+Visual hierarchy puts observed evidence before projections. Progressive disclosure reduces account, provenance and raw-record clutter. Proximity keeps report scope next to downloads and branding next to sign-in. Explicit system status separates selected-group outcomes, batch outcomes, observation dates and upload dates. Existing section, notice, badge, disclosure and table components, CSS spacing/color tokens, font family and Plotly series styles are reused. Chart left margins use the existing 24px spacing with automatic axis margins; redundant observed-marker legend entries are suppressed and unavailable-period legends appear only for statuses present in the data. Calendar gaps, zeros, data values and line styles are preserved.
+
+Model Performance now states the evaluation period and number of evaluated observations. When a nonzero MAE difference rounds to identical displayed scores, the interface explains the rounding and does not infer practical benefit. This is presentation only, not a new evaluation threshold.
+
+Fresh verification: **58 tests passed** across application/presentation, typography and notification query tests, with three existing Dash DataTable deprecation warnings. The first browser run exposed an order-dependent notification summary; it was corrected and covered for both arrival orders and severity/read-state preservation. The subsequent full browser run passed with no page errors, including real synthetic forecasting, cancellation, activation, exports, administrator/viewer authorization, account disclosures, report ordering, terminal submission feedback, focus, sampled contrast and reduced motion. Responsive captures cover 320, 375, 768, 1024, 1440 and 1920px. The delayed-navigation check passed eight modules at two server callbacks each and **440 transition frames with zero squeezed-layout frames**. Pyflakes and whitespace checks passed.
+
+Evidence is in `.artifacts/ui-refinement-20261210/`; account/report/notification captures are in `.artifacts/layout-final/staff-20261210/`, with chart and workflow captures in the existing browser/layout evidence directories. The checks use isolated synthetic SQLite data. This refinement is local and has not been pushed or deployed. Hosted timing, real-staff task acceptance, and manual screen-reader/zoom acceptance remain unverified; responsive checks are not a claim of complete WCAG conformance.
 
 ### Layout review — 9 December 2026
 

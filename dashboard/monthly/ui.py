@@ -43,11 +43,11 @@ def install(app, store=None, service=None):
                 dcc.Dropdown(id='m-block', clearable=False, placeholder='No groups available', persistence=True, persistence_type='session')],
                 id='m-context', className='m-page-controls')], className='m-page-header'),
         dcc.Loading(html.Div(id='m-message', role='status', **{'aria-live': 'polite'}), delay_show=200),
-        html.Div([section('Upload and review a dataset', [
+        html.Div([section('Upload, review and activate', [html.H4('1. Upload a file'),
             html.P('CSV or XLSX · up to 10 MB. Required columns: year, month, icd10_block, icd10_description, consultation_count. One row per reported block/month. All workbook sheets must use this structure.'),
             dcc.Upload(id='m-upload', children=html.Div([button('Choose monthly dataset'), html.Span(' or drop a CSV / XLSX file here')]), accept='.csv,.xlsx', multiple=False, className='m-upload-zone'),
-            html.Label('Pending upload', htmlFor='m-candidate'), dcc.Dropdown(id='m-candidate', clearable=True, placeholder='Choose an upload to review'),
-            html.Div(id='m-preview'), html.Fieldset([html.Legend('Actions for the selected pending upload'),
+            html.H4('2. Review a pending upload'), html.Label('Pending upload', htmlFor='m-candidate'), dcc.Dropdown(id='m-candidate', clearable=True, placeholder='Choose an upload to review'),
+            html.Div(id='m-preview'), html.Fieldset([html.Legend('3. Activate or dismiss the reviewed upload'),
                 html.Div([confirm_action('Confirm & Activate', 'm-activate', 'Activate the reviewed upload? It will replace the active dataset. Previous data and reports are retained.', disabled=True), button('Withdraw pending upload', 'm-cancel', 'secondary', disabled=True),
                 confirm_action('Reject reviewed upload', 'm-reject', 'Reject this pending upload? The active dataset will remain unchanged.', 'danger', disabled=True)], className='m-actions'),
                 html.P('Withdraw removes the selected pending upload from review. Reject records that the reviewed upload was not accepted. Both retain the source file and leave active data unchanged.', className='m-muted')], className='m-run-fieldset')], id='m-data-controls', className='m-panel m-span-5', style={'display': 'none'}),
@@ -56,15 +56,15 @@ def install(app, store=None, service=None):
             html.Label('Source annotation', htmlFor='m-note'), dcc.Textarea(id='m-note', title='Record a researcher note without changing official values.'),
             html.P('Record a researcher note without changing official values.', id='m-note-help', className='m-muted'),
             button('Save annotation', 'm-save-note', 'secondary')], id='m-note-form'), html.Div(id='m-note-list')], id='m-notes', style={'display': 'none'}),
-        section('Download a report', [html.Div([section(title, [html.P(description), button(label, identity, variant)]) for title, description, label, identity, variant in [
+        html.Div([section('Filter notifications', [html.Div([html.Div([html.Label('Read status', htmlFor='m-notification-status'),
+            dcc.Dropdown(id='m-notification-status', options=[{'label': label, 'value': value} for value, label in [('all', 'All statuses'), ('unread', 'Unread'), ('read', 'Read')]], value='all', clearable=False)]),
+            html.Div([html.Label('Category', htmlFor='m-notification-type'), dcc.Dropdown(id='m-notification-type', options=[{'label': label, 'value': value} for value, label in [('all', 'All categories'), ('security', 'Accounts and security'), ('dataset', 'Dataset updates'), ('data_quality', 'Data quality'), ('forecast', 'Forecasts'), ('report', 'Reports'), ('system', 'System')]], value='all', clearable=False)])], className='m-filter-fields'),
+            confirm_action('Mark visible notifications read', 'm-read', 'Mark notifications matching the current filters as read?', 'secondary')], id='m-notification-controls', style={'display': 'none'}),
+        dcc.Loading(html.Div(html.Div(chart_controls(), hidden=True), id='m-content'), type='circle', delay_show=200)], id='m-secondary-layout'),
+        section('Download a report', [html.Div([html.Div([html.H3(title), html.P(description), button(label, identity, variant)], className='m-report-option') for title, description, label, identity, variant in [
             ('HTML report', 'Readable and printable report for the selected group, including overall projected rankings.', 'Download HTML report', 'm-report-html', 'primary'),
             ('Research data (JSON)', 'Structured selected-group results, model details and overall projected rankings.', 'Download research data (JSON)', 'm-report-json', 'secondary'),
             ('CSV values', 'Selected-group monthly history and saved forecasts, with explicit availability labels.', 'Download CSV values', 'm-report-csv', 'secondary')]], className='m-report-grid')], id='m-report-controls', style={'display': 'none'}),
-        html.Div([section('Filter notifications', [html.Label('Read status', htmlFor='m-notification-status'),
-            dcc.Dropdown(id='m-notification-status', options=[{'label': label, 'value': value} for value, label in [('all', 'All statuses'), ('unread', 'Unread'), ('read', 'Read')]], value='all', clearable=False),
-            html.Label('Category', htmlFor='m-notification-type'), dcc.Dropdown(id='m-notification-type', options=[{'label': label, 'value': value} for value, label in [('all', 'All categories'), ('security', 'Accounts and security'), ('dataset', 'Dataset updates'), ('data_quality', 'Data quality'), ('forecast', 'Forecasts'), ('report', 'Reports'), ('system', 'System')]], value='all', clearable=False),
-            confirm_action('Mark visible notifications read', 'm-read', 'Mark notifications matching the current filters as read?', 'secondary')], id='m-notification-controls', style={'display': 'none'}),
-        dcc.Loading(html.Div(html.Div(chart_controls(), hidden=True), id='m-content'), type='circle', delay_show=200)], id='m-secondary-layout'),
         section('Forecast controls', [dcc.Loading(html.Div(id='m-forecast-feedback', role='status', **{'aria-live': 'polite'}), delay_show=200),
             html.Div(id='m-stop-feedback'),
             button('Cancel forecast', 'm-stop-button', 'secondary', disabled=True),
@@ -95,7 +95,7 @@ def install(app, store=None, service=None):
         interval = BATCH_ACTIVE_POLL_MS if running else BATCH_IDLE_POLL_MS
         stop_disabled = user['role'] != 'admin' or batch['status'] not in ('queued', 'running')
         elapsed = max(0, int((time.time() if running else batch.get('finished', time.time())) - batch['started']))
-        text = f"{batch['completed']} of 7 groups processed; {batch['successes']} completed, {len(batch['failures'])} failed. "
+        text = f"All disease groups · {batch['completed']} of 7 groups processed; {batch['successes']} completed, {len(batch['failures'])} failed. "
         if batch['status'] == 'queued':
             text += 'Queued; waiting for the forecast worker. You may leave this page.'
         elif batch['status'] == 'cancelling':
@@ -167,6 +167,14 @@ def install(app, store=None, service=None):
             return origin && origin !== page ? {display:'none'} : {};
         }""",
         Output('m-message', 'style'), Input('m-message', 'children'), Input('m-page', 'value'))
+
+    app.clientside_callback(
+        """function(feedback, batch) {
+            const submitted = feedback && feedback.props && feedback.props['data-submitted-batch'];
+            return submitted && batch && batch[0] === submitted
+                && !['queued','running','cancelling'].includes(batch[1]) ? {display:'none'} : {};
+        }""",
+        Output('m-forecast-feedback', 'style'), Input('m-forecast-feedback', 'children'), Input('m-batch-state', 'data'))
 
     app.clientside_callback(
         """function(horizon, history, previous) {
@@ -312,7 +320,7 @@ def install(app, store=None, service=None):
                 store.add_note(user, note)
                 text = 'Source annotation saved.'
             elif trigger == 'm-run':
-                service.submit(user)
+                submitted = service.submit(user)
                 tone = 'info'
                 text = 'Forecast request accepted. Follow the saved batch status below; you may leave or refresh this page.'
             elif trigger in ('m-report-html', 'm-report-json', 'm-report-csv'):
@@ -339,6 +347,8 @@ def install(app, store=None, service=None):
             text = 'System failure. The operation could not be completed; check server logs.'
         # Release the base64 file after staging; later actions must not resend it.
         feedback = message(text, tone)
+        if trigger == 'm-run' and tone == 'info':
+            feedback = html.Div(feedback, **{'data-submitted-batch': submitted['id']})
         origin = ('Reports' if trigger in ('m-report-html', 'm-report-json', 'm-report-csv')
                   else 'Notifications' if trigger == 'm-read' else 'Data & Quality')
         return ('' if trigger == 'm-run' else html.Div(feedback, **{'data-feedback-page': origin}), (revision or 0) + 1, download, candidate,
