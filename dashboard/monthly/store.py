@@ -48,6 +48,15 @@ class Store:
                     started REAL NOT NULL, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS rankings(id TEXT PRIMARY KEY, signature TEXT, payload TEXT, created_at TEXT);
                 CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY, signature TEXT, block TEXT, user_id INTEGER, payload TEXT, created_at TEXT);
+                CREATE TABLE IF NOT EXISTS mfa_credentials(user_id INTEGER NOT NULL PRIMARY KEY REFERENCES users(id),
+                    secret TEXT NOT NULL, last_counter INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS mfa_challenges(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+                    expires REAL NOT NULL, attempts INTEGER NOT NULL CHECK(attempts>=0), enrollment_secret TEXT);
+                CREATE TABLE IF NOT EXISTS mfa_recovery_codes(user_id INTEGER NOT NULL REFERENCES users(id), code_hash TEXT NOT NULL,
+                    PRIMARY KEY(user_id,code_hash));
+                CREATE TABLE IF NOT EXISTS mfa_failures(user_id INTEGER NOT NULL REFERENCES users(id), created REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS mfa_challenges_user ON mfa_challenges(user_id);
+                CREATE INDEX IF NOT EXISTS mfa_failures_user ON mfa_failures(user_id,created);
                 CREATE INDEX IF NOT EXISTS forecasts_lookup ON forecasts(signature,block,status,created_at DESC);
                 CREATE INDEX IF NOT EXISTS datasets_pending ON datasets(state,uploaded_at DESC);
                 CREATE INDEX IF NOT EXISTS rankings_lookup ON rankings(signature,created_at DESC);

@@ -15,7 +15,7 @@ from .reports import build_report, export_csv, export_html
 from .security import current_user, install_security
 from .store import Store, require_admin
 from .components import button, confirm_action, disclosure, message, page_heading, section, table, readable_text, empty_state, chart_controls, disease_label, application_shell
-from .views import DESCRIPTIONS, page_content, provenance, filtered_notifications, grouped_failures, coverage_rows, coverage_panel
+from .views import DESCRIPTIONS, page_content, provenance, filtered_notifications, grouped_failures, coverage_rows, coverage_panel, dataset_review
 from .navigation import PAGES, ROLE_LABELS
 from .views import trend_chart as trend_chart  # Compatibility export for existing consumers.
 
@@ -61,7 +61,11 @@ def install(app, store=None, service=None):
             html.Div([html.Label('Category', htmlFor='m-notification-type'), dcc.Dropdown(id='m-notification-type', options=[{'label': label, 'value': value} for value, label in [('all', 'All categories'), ('security', 'Accounts and security'), ('dataset', 'Dataset updates'), ('data_quality', 'Data quality'), ('forecast', 'Forecasts'), ('report', 'Reports'), ('system', 'System')]], value='all', clearable=False)])], className='m-filter-fields'),
             confirm_action('Mark visible notifications read', 'm-read', 'Mark notifications matching the current filters as read?', 'secondary')], id='m-notification-controls', style={'display': 'none'}),
         dcc.Loading(html.Div(html.Div(chart_controls(), hidden=True), id='m-content'), type='circle', delay_show=200)], id='m-secondary-layout'),
-        section('Download a report', [html.Div([html.Div([html.H3(title), html.P(description), button(label, identity, variant)], className='m-report-option') for title, description, label, identity, variant in [
+        section('Download a report', [html.Fieldset([html.Legend('Report audience'),
+            dcc.RadioItems(id='m-report-audience', options=[{'label': 'Technical report', 'value': 'technical'},
+                {'label': 'Non-technical report', 'value': 'nontechnical'}], value='technical', className='m-segmented'),
+            html.P('Technical includes evaluation and run metadata. Non-technical emphasizes findings and explanations. Both retain provenance, availability and limitations; CSV contains monthly values only.', className='m-muted')]),
+            html.Div([html.Div([html.H3(title), html.P(description), button(label, identity, variant)], className='m-report-option') for title, description, label, identity, variant in [
             ('HTML report', 'Readable and printable report for the selected group, including overall projected rankings.', 'Download HTML report', 'm-report-html', 'primary'),
             ('Research data (JSON)', 'Structured selected-group results, model details and overall projected rankings.', 'Download research data (JSON)', 'm-report-json', 'secondary'),
             ('CSV values', 'Selected-group monthly history and saved forecasts, with explicit availability labels.', 'Download CSV values', 'm-report-csv', 'secondary')]], className='m-report-grid')], id='m-report-controls', style={'display': 'none'}),
@@ -279,7 +283,7 @@ def install(app, store=None, service=None):
         candidate = store.candidate(candidate_id)
         if not candidate:
             return message('This upload is no longer pending.')
-        return [provenance(candidate), html.H3('Upload validation and coverage'),
+        return [provenance(candidate), dataset_review(candidate, 'Pending review'), html.H3('Upload validation and coverage'),
             table(coverage_rows(candidate), ['icd10_block', 'top5_year_count', 'reported_month_count', 'observed_zero_count', 'upload_status']),
             html.Ul([html.Li(w) for w in candidate['warnings']]),
             html.H3('Normalized preview — confirm year, month, block, description and count'),
@@ -292,9 +296,9 @@ def install(app, store=None, service=None):
                   Input('m-reject', 'submit_n_clicks'), Input('m-save-note', 'n_clicks'), Input('m-run', 'submit_n_clicks'),
                   Input('m-report-html', 'n_clicks'), Input('m-report-json', 'n_clicks'), Input('m-report-csv', 'n_clicks'), Input('m-read', 'submit_n_clicks'),
                   State('m-upload', 'filename'), State('m-candidate', 'value'), State('m-note', 'value'), State('m-block', 'value'),
-                  State('m-horizon', 'value'), State('m-revision', 'data'), State('m-notification-status', 'value'), State('m-notification-type', 'value'), prevent_initial_call=True)
+                  State('m-horizon', 'value'), State('m-revision', 'data'), State('m-notification-status', 'value'), State('m-notification-type', 'value'), State('m-report-audience', 'value'), prevent_initial_call=True)
     def action(contents, activate, cancel, reject, note_click, run, report_html, report_json, report_csv, read,
-               filename, candidate_id, note, code, horizon, revision, notification_status, notification_type):
+               filename, candidate_id, note, code, horizon, revision, notification_status, notification_type, report_audience):
         user = current_user()
         trigger = ctx.triggered_id
         download, candidate = no_update, no_update
@@ -324,10 +328,10 @@ def install(app, store=None, service=None):
                 tone = 'info'
                 text = 'Forecast request accepted. Follow the saved batch status below; you may leave or refresh this page.'
             elif trigger in ('m-report-html', 'm-report-json', 'm-report-csv'):
-                report = build_report(store, user, code)
+                report = build_report(store, user, code, report_audience or 'technical')
                 extension = trigger.rsplit('-', 1)[1]
                 content = export_html(report) if extension == 'html' else export_csv(report) if extension == 'csv' else json.dumps(report, indent=2, ensure_ascii=False)
-                download = dict(content=content, filename=f'antipolo-{code}-{report["report_id"][:8]}.{extension}', type={'html': 'text/html', 'csv': 'text/csv', 'json': 'application/json'}[extension])
+                download = dict(content=content, filename=f'antipolo-{report["audience"]}-{code}-{report["report_id"][:8]}.{extension}', type={'html': 'text/html', 'csv': 'text/csv', 'json': 'application/json'}[extension])
                 text = 'Report generated and recorded.'
             elif trigger == 'm-read':
                 store.mark_read(user, [n['id'] for n in filtered_notifications(store, user, notification_status, notification_type)])

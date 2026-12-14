@@ -14,6 +14,7 @@ from .forecast import METHOD_PENDING
 from .forecasting.config import RANKING_SCOPE
 from .navigation import PUBLIC_NOTICE
 from .repositories.ranking_repository import RankingRepository
+from .interpretation import forecast_explanation, group_summary, metric_interpretation
 
 DESCRIPTIONS = {
     'Dashboard': 'A clear view of monthly consultations, reporting coverage and model outcomes.',
@@ -64,16 +65,39 @@ def quality(dataset):
                       [html.Ul([html.Li(w) for w in dataset['warnings']])])
 
 
+def dataset_review(dataset, status='Active'):
+    rows = dataset['observations']
+    counts = {s: sum(r['observation_status'] == s for r in rows) for s in
+              ('observed', 'observed_zero', 'city_report_unavailable', 'outside_annual_top5')}
+    issues = [dict(category='Reporting availability' if 'unavailable' in w.lower() else
+                   'Reported zeros' if 'zeros' in w.lower() else 'Other warning', severity='Warning', detail=w)
+              for w in dataset.get('warnings', [])]
+    return section('Dataset review summary', [
+        html.P('Upload status: ' + status + '. Dataset version: ' + dataset['dataset_signature'][:12]),
+        metric_grid([metric_card(label, str(value)) for label, value in [
+            ('Total normalized records', len(rows)), ('Reported monthly observations', counts['observed'] + counts['observed_zero']),
+            ('Reported zeros', counts['observed_zero']), ('City report unavailable', counts['city_report_unavailable']),
+            ('Outside annual Top Five', counts['outside_annual_top5']), ('Validation errors', 0), ('Warnings', len(issues))]]),
+        html.P('Only uploads that pass validation reach this preview. Rejected uploads show the first blocking error above; validation stops there, so a full rejected-file error count is not available.', className='m-muted'),
+        disclosure('Locate validation warnings', [table(issues, ['category', 'severity', 'detail'], filterable=True)]),
+        disclosure('Filter source observations', [table(rows, ['icd10_block', 'year', 'month', 'consultation_count', 'observation_status'], filterable=True)])])
+
+
+def all_groups(store, dataset):
+    return section('All seven disease groups', [table(group_summary(store, dataset)),
+        html.P('Observed totals cover each group\'s reported months, which differ. Forecast totals use each row\'s stated period and latest compatible attempt; this table is not a ranking. Use Projected Top Five for comparable batch rankings.', className='m-muted')], id='m-all-groups')
+
+
 def coverage_panel(store, dataset):
     """Active coverage beside persistent upload controls; pending previews stay separate."""
     if not dataset:
         return section('Coverage and data quality', [empty_state('No active coverage to review',
             'Coverage will appear after an administrator activates a verified monthly dataset.')])
-    return section('Coverage and data quality', [table(coverage_rows(dataset),
+    return html.Div([dataset_review(dataset), section('Coverage and data quality', [table(coverage_rows(dataset),
         ['icd10_block', 'icd10_description', 'top5_year_count', 'reported_month_count', 'observed_zero_count', 'upload_status']),
         *[message(text, 'warning') for text in grouped_failures(store, dataset)], quality(dataset),
         disclosure('Missing periods by block', [table(dataset['blocks'], ['icd10_block', 'missing_years', 'missing_months'])])],
-        'Active dataset coverage. All historically reported blocks remain available for descriptive analysis.')
+        'Active dataset coverage. All historically reported blocks remain available for descriptive analysis.')], className='m-panel-stack')
 
 
 def data_status(dataset, user, forecast=None):
@@ -111,8 +135,8 @@ def page_content(store, user, page, dataset, code, horizon=12, notification_stat
     content = _page_content(store, user, page, dataset, code, horizon, notification_status, notification_type, history_window)
     values = []
     if split_forecast and page == 'Forecasting':
-        values = [part for part in content if getattr(part, 'id', None) == 'm-forecast-estimates']
-        content = [part for part in content if getattr(part, 'id', None) != 'm-forecast-estimates']
+        values = [part for part in content if getattr(part, 'id', None) in ('m-forecast-estimates', 'm-all-groups')]
+        content = [part for part in content if getattr(part, 'id', None) not in ('m-forecast-estimates', 'm-all-groups')]
     if page != 'Forecasting' or not dataset:
         content.append(html.Div(chart_controls(horizon, history_window, disabled=True), hidden=True))
     main = [html.Div(notice + content, **{'data-page': page})]
@@ -180,6 +204,7 @@ def _page_content(store, user, page, dataset, code, horizon=12, notification_sta
                 disclosure('View observed values', [table([r for r in dataset['observations'] if r['icd10_block'] == code], ['year', 'month', 'consultation_count', 'observation_status'])])],
                 'Selected group · ' + code + '. Observed consultations; reporting gaps remain unknown.', className='m-panel m-span-12', id='m-overview-trend'),
             html.Div(data_status(dataset, user, model_run), className='m-span-4'),
+            all_groups(store, dataset),
             html.Div(ranking_view(store, dataset), className='m-span-8'),
             section('Monthly consultation estimates', estimates, className='m-panel m-span-8'),
             section('Data-quality warnings', [quality(dataset), html.P('Available reporting years: ' + ', '.join(map(str, AVAILABLE_YEARS)))], className='m-panel m-span-4')], className='m-layout-grid')]
@@ -194,16 +219,15 @@ def _page_content(store, user, page, dataset, code, horizon=12, notification_sta
                 key=lambda r: (r['year'], r['month_number']), reverse=True),
                 ['year', 'month', 'consultation_count', 'observation_status'])],
                 'Most recent months first. Sort a column to explore earlier records. Unavailable counts remain unknown.',
-                className='m-panel m-span-7', id='m-monthly-records')], className='m-layout-grid')]
+                className='m-panel m-span-7', id='m-monthly-records'), all_groups(store, dataset)], className='m-layout-grid')]
     if page == 'Data & Quality':
-        return [disclosure('Source provenance and file details', [provenance(dataset)]),
-            section('Normalized observations', [disclosure('View source observations', [table(dataset['observations'], ['icd10_block', 'year', 'month', 'consultation_count', 'observation_status'])])])]
+        return [disclosure('Source provenance and file details', [provenance(dataset)])]
     if page == 'Forecasting':
         if not forecast:
             return [section('Forecast availability', [*summary, outcome,
                 empty_state('No completed forecast for the latest model run',
                 'An administrator can generate research estimates for the active dataset.')],
-                right=chart_controls(horizon, history_window, disabled=True))]
+                right=chart_controls(horizon, history_window, disabled=True)), all_groups(store, dataset)]
         horizon = horizon if horizon in (3, 6, 12) else 12
         shown = {**forecast, 'forecast_values': forecast['forecast_values'][:horizon],
                  'baseline_forecast': forecast.get('baseline_forecast', [])[:horizon]}
@@ -211,6 +235,7 @@ def _page_content(store, user, page, dataset, code, horizon=12, notification_sta
         return [section('Saved forecast · active dataset', [
             html.P(f'Forecast period: {forecast["forecast_values"][0]["month"]} to {forecast["forecast_values"][-1]["month"]} · showing {horizon} months'),
             trend_chart(dataset, code, shown, focus_forecast=history_window != 'full'),
+            html.P(forecast_explanation(dataset, code, forecast), id='m-forecast-explanation'),
             html.P('Prediction intervals are not available for this model run. The line shows point estimates only.', className='m-muted')
                 if not has_intervals(values) else html.P('The shaded band shows the prediction interval supplied with this run.'),
             chart_controls(horizon, history_window),
@@ -220,13 +245,13 @@ def _page_content(store, user, page, dataset, code, horizon=12, notification_sta
             section(f'Estimated consultations · first {horizon} forecast months', [table(values, ['month', 'consultation_count']),
                 disclosure('Source and calculation details', [html.P('Last observed month: ' + forecast['training_cutoff']),
                     html.P('Forecast run: ' + forecast['forecast_run_id']), html.Code(forecast['dataset_signature'])])],
-                className='m-panel m-span-4', id='m-forecast-estimates')]
+                className='m-panel m-span-4', id='m-forecast-estimates'), all_groups(store, dataset)]
     if page == 'Model Performance & Insights':
         details = ({k: forecast.get(k) for k in ('forecast_run_id', 'model_label', 'n_observations',
                     'horizon_months', 'model_metadata', 'evaluation', 'warnings')} if forecast else {'status': 'not_available'})
         if user['role'] != 'admin':
             details.pop('model_metadata', None)
-        return [outcome, *performance_comparison(forecast), section('Research details', [
+        return [outcome, *performance_comparison(model_run, [r for r in dataset['observations'] if r['icd10_block'] == code]), section('Research details', [
             *forecast_warnings(forecast),
             disclosure('Chronological evaluation and run details', [html.Pre(json.dumps(details, indent=2))]),
             *([] if forecast else [message(readable_text(METHOD_PENDING), 'warning')])])]
@@ -281,11 +306,12 @@ def ranking_view(store, dataset):
             html.P('Displayed totals are rounded; rankings use unrounded values.')])], subtitle, **props)
 
 
-def performance_comparison(forecast):
+def performance_comparison(forecast, observations=()):
     evaluation = (forecast or {}).get('evaluation', {})
     if evaluation.get('status') != 'completed':
         return [section('Evaluation summary', [empty_state('No evaluation available',
-            evaluation.get('reason', 'Generate a completed forecast before reviewing evaluation results.'))])]
+            evaluation.get('reason', 'Generate a completed forecast before reviewing evaluation results.'))]),
+            section('How to interpret these metrics', [html.P(text) for text in metric_interpretation(forecast, observations)])]
     figure = evaluation_figure(evaluation)
     scores = evaluation['hybrid']
     improvement = evaluation['mae_improvement']
@@ -305,12 +331,15 @@ def performance_comparison(forecast):
             className='m-panel m-kpi-strip m-performance-summary'),
             html.Div([section('Observed consultations and held-out predictions', [dcc.Graph(figure=figure, responsive=True, config={'displaylogo': False})],
                 className='m-panel m-span-8', id='m-performance-chart'),
-            section('Model comparison', [table([dict(model='Prophet baseline', **evaluation['prophet']), dict(model='Hybrid research forecast', **scores)]),
+            section('Model comparison', [table([dict(model='Prophet baseline', **evaluation['prophet']), dict(model='Hybrid research forecast', **scores),
+                dict(model='Hybrid minus Prophet (negative means lower error)', **{key: scores[key] - evaluation['prophet'][key]
+                     if scores.get(key) is not None and evaluation['prophet'].get(key) is not None else None for key in ('mae', 'rmse', 'mase')})]),
             disclosure('View comparison values', [table([
                 dict(month=month, observed=actual, prophet_baseline=base, hybrid_forecast=hybrid)
                 for month, actual, base, hybrid in zip(evaluation['test_months'], evaluation['actual'],
                                                       evaluation['prophet_predictions'], evaluation['hybrid_predictions'])])])],
-                className='m-panel m-span-4', id='m-performance-comparison')], className='m-layout-grid m-performance-grid')]
+                className='m-panel m-span-4', id='m-performance-comparison')], className='m-layout-grid m-performance-grid'),
+            section('How to interpret these metrics', [html.P(text) for text in metric_interpretation(forecast, observations)], id='m-metric-interpretation')]
 
 
 def filtered_notifications(store, user, status='all', kind='all', *, notifications=None):

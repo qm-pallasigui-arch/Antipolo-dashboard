@@ -14,15 +14,33 @@ SERIES_STYLES = {
 def style_chart(figure):
     """Use the same existing typography and semantic series palette in all views."""
     figure.update_layout(template='plotly_white', font={'family': FONT, 'size': 14, 'color': '#17324d'})
+    figure.update_layout(legend={'font': {'size': 14, 'color': '#17324d'}, 'itemsizing': 'constant'})
     return figure
+
+
+def calendar_line(months, values):
+    """Insert display-only nulls so absent months cannot become connected lines."""
+    by_month = {str(month)[:7]: value for month, value in zip(months, values)}
+    if not by_month:
+        return [], []
+    first, last = min(by_month), max(by_month)
+    year, month = map(int, first.split('-'))
+    dates, counts = [], []
+    while f'{year}-{month:02}' <= last:
+        key = f'{year}-{month:02}'
+        dates.append(key + '-01')
+        counts.append(by_month.get(key))
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return dates, counts
 
 
 def evaluation_figure(evaluation):
     """Held-out values with the same responsive legend and margins as trend charts."""
     figure = go.Figure()
-    for label, key in [('Observed', 'actual'), ('Prophet baseline', 'prophet_predictions'), ('Hybrid prototype', 'hybrid_predictions')]:
-        figure.add_trace(go.Scatter(x=evaluation['test_months'], y=evaluation[key], mode='lines+markers',
-                                   name=label, line=SERIES_STYLES[key]))
+    for label, key, symbol in [('Observed', 'actual', 'circle'), ('Prophet baseline', 'prophet_predictions', 'square'), ('Hybrid prototype', 'hybrid_predictions', 'diamond')]:
+        dates, counts = calendar_line(evaluation['test_months'], evaluation[key])
+        figure.add_trace(go.Scatter(x=dates, y=counts, mode='lines+markers', connectgaps=False,
+                                   name=label, line=SERIES_STYLES[key], marker={'symbol': symbol}))
     figure.update_layout(xaxis_title='Held-out month', yaxis_title='Consultations', height=500,
                          legend={'orientation': 'h', 'y': -0.3, 'x': 0, 'xanchor': 'left'},
                          margin={'t': 24, 'b': 160, 'l': 24, 'r': 24})
@@ -32,9 +50,10 @@ def evaluation_figure(evaluation):
 
 
 def trend_figure(dataset, code, forecast=None, focus_forecast=False):
-    rows = [r for r in dataset['observations'] if r['icd10_block'] == code]
+    rows = sorted([r for r in dataset['observations'] if r['icd10_block'] == code], key=lambda r: (r['year'], r['month_number']))
     dates = [f'{r["year"]}-{r["month_number"]:02}-01' for r in rows]
-    figure = go.Figure(go.Scatter(x=dates, y=[r['consultation_count'] for r in rows],
+    line_dates, line_counts = calendar_line(dates, [r['consultation_count'] for r in rows])
+    figure = go.Figure(go.Scatter(x=line_dates, y=line_counts,
         mode='lines', connectgaps=False, name='Historical consultations', line=SERIES_STYLES['actual']))
     for status, symbol, color in [('observed', 'circle', '#17685f'), ('observed_zero', 'diamond-open', '#17685f')]:
         selected = [(d, r) for d, r in zip(dates, rows) if r['observation_status'] == status]
@@ -58,9 +77,9 @@ def trend_figure(dataset, code, forecast=None, focus_forecast=False):
             figure.add_trace(go.Scatter(x=x, y=[r['lower'] for r in values], mode='lines', line={'width': 0}, fill='tonexty', fillcolor='rgba(185,103,35,0.18)', name='Prediction interval', hovertemplate='%{x|%b %Y}<br>Lower bound: %{y:,.1f}<extra>Prediction interval</extra>'))
         if len(forecast.get('baseline_forecast', [])) == len(values):
             figure.add_trace(go.Scatter(x=[r['month'] + '-01' for r in values], y=forecast['baseline_forecast'],
-                mode='lines', name='Prophet baseline<br>(prototype)', line=SERIES_STYLES['prophet_predictions']))
+                mode='lines+markers', marker={'symbol': 'square'}, name='Prophet baseline<br>(prototype)', line=SERIES_STYLES['prophet_predictions']))
         figure.add_trace(go.Scatter(x=[r['month'] + '-01' for r in values], y=[r['consultation_count'] for r in values],
-            mode='lines+markers', name='Estimated consultations', line=SERIES_STYLES['hybrid_predictions'], hovertemplate='%{x|%b %Y}<br>%{y:,.1f} estimated consultations<extra></extra>'))
+            mode='lines+markers', marker={'symbol': 'diamond'}, name='Estimated consultations', line=SERIES_STYLES['hybrid_predictions'], hovertemplate='%{x|%b %Y}<br>%{y:,.1f} estimated consultations<extra></extra>'))
     figure.update_layout(template='plotly_white', xaxis_title='Calendar date', yaxis_title='Consultations',
                          font={'family': FONT, 'size': 14, 'color': '#17324d'},
                          legend={'orientation': 'h', 'y': -0.3}, margin={'t': 24, 'b': 160, 'l': 24, 'r': 24}, height=500)
