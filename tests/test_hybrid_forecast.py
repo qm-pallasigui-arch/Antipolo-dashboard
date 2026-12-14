@@ -147,3 +147,129 @@ def test_no_legacy_production_imports():
             else:
                 continue
             assert not any(part in name.split('.') for name in names for part in forbidden), path
+
+
+def test_track_b_frozen_search_and_prototype_remain_separate():
+    from dashboard.monthly.forecasting.config import (
+        PrototypeModelConfig, load_track_b_specification, track_b_candidate_manifest)
+
+    spec = load_track_b_specification()
+    spec['features']['minimum_usable_rows'] = 1
+    assert load_track_b_specification()['features']['minimum_usable_rows'] == 12
+    assert PrototypeModelConfig().residual_method == 'in_sample'
+    assert PrototypeModelConfig().min_residual_rows == 5
+    manifest = track_b_candidate_manifest()
+    ledger = manifest['ledger']
+    assert len(ledger) == 714
+    assert len({(r['block'], r['model'], r['prophet_id'], r['xgboost_id'], r['alpha'])
+                for r in ledger}) == 714
+    assert all(r['execution_status'] == 'NOT_RUN' and r['selected'] is None
+               and all(r[m] is None for m in ('mae', 'rmse', 'mase')) for r in ledger)
+    assert manifest['prophet_candidates'][2]['candidate_id'] == 'P03'
+    assert manifest['prophet_candidates'][2]['parameters']['changepoint_prior_scale'] == .05
+    assert manifest['prophet_candidates'][2]['parameters']['seasonality_prior_scale'] == 1
+    assert manifest['xgboost_candidates'][0]['parameters']['n_estimators'] == 100
+
+
+def test_track_b_rejects_changed_specification(monkeypatch):
+    from dashboard.monthly.forecasting.config import load_track_b_specification
+
+    original = Path.read_text
+
+    def changed(path, *args, **kwargs):
+        text = original(path, *args, **kwargs)
+        if path.name == 'track_b_v1.json':
+            return text.replace('"minimum_usable_rows": 12', '"minimum_usable_rows": 11')
+        return text
+
+    monkeypatch.setattr(Path, 'read_text', changed)
+    with pytest.raises(ValueError, match='versioned amendment'):
+        load_track_b_specification()
+
+
+def _synthetic_track_b_approval():
+    """TEST FIXTURE ONLY. Not a real approval or a saved approval record."""
+    from dashboard.monthly.forecasting.config import (
+        TRACK_B_PROTOCOL_ID, TRACK_B_SPECIFICATION_SHA256, load_track_b_specification)
+
+    return dict(status='approved', protocol_id=TRACK_B_PROTOCOL_ID,
+        specification_sha256=TRACK_B_SPECIFICATION_SHA256,
+        dataset_sha256=load_track_b_specification()['sources']['canonical_csv_sha256'],
+        approved_groups=[f'B{i:02}' for i in range(1, 9)], approved_exceptions=[],
+        reviewers=[dict(name='Synthetic test researcher', role='researcher', approved_on='2020-01-01'),
+                   dict(name='Synthetic test adviser', role='adviser', approved_on='2020-01-01')])
+
+
+@pytest.mark.parametrize('change', [
+    {'status': 'intention_to_proceed'}, {'dataset_sha256': 'wrong'},
+    {'specification_sha256': 'wrong'}, {'protocol_id': 'TRACK-B-other'},
+    {'approved_groups': ['B01']}, {'approved_groups': [1, None]},
+    {'approved_exceptions': ['Use eleven residual rows']},
+    {'reviewers': []}, {'reviewers': [{'name': 'Synthetic', 'role': 'researcher',
+                                    'approved_on': '2020-01-01'}]},
+    {'reviewers': [{'name': 'Synthetic', 'role': 'adviser', 'approved_on': '2999-01-01'}]},
+])
+def test_track_b_incomplete_approval_fails_closed(change):
+    from dashboard.monthly.forecasting.config import MethodologyPending, require_track_b_approval
+
+    with pytest.raises(MethodologyPending):
+        require_track_b_approval({**_synthetic_track_b_approval(), **change})
+
+
+def test_track_b_approval_contract_requires_record():
+    from dashboard.monthly.forecasting.config import MethodologyPending, require_track_b_approval
+
+    with pytest.raises(MethodologyPending):
+        require_track_b_approval(None)
+    # Verifies metadata shape only; this is not evidence of academic approval.
+    assert require_track_b_approval(_synthetic_track_b_approval()) is None
+
+
+def test_track_b_canonical_partitions_and_sparse_block_boundaries():
+    from dashboard.monthly.forecasting.evaluation import prepare_track_b_manifest
+
+    source = Path(__file__).resolve().parents[1] / 'Antipolo_ICD10_Canonical_Monthly_2016_2025.csv'
+    before = source.read_bytes()
+    manifest = prepare_track_b_manifest(source)
+    assert source.read_bytes() == before
+    assert manifest['models_fitted'] == manifest['models_scored'] == 0
+    blocks = {row['block']: row for row in manifest['blocks']}
+    assert set(blocks) == set(CANDIDATE_BLOCKS)
+    for block in blocks.values():
+        training, validation, testing = [set(block[k]['observed_months'])
+                                       for k in ('initial_training', 'validation', 'test')]
+        assert not training & validation and not training & testing and not validation & testing
+        assert set(block['refit']['observed_months']) == training | validation
+        assert len(validation) == len(testing) == 12
+        assert block['execution_status'] == 'NOT_RUN'
+        assert all(v is None for v in block['execution_inventory'].values())
+    a80 = blocks['A80-A89']
+    assert a80['initial_training']['observed_months'] == [f'2023-{m:02}' for m in range(1, 13)]
+    assert [a80['feasibility'][p]['potential_usable_rows'] for p in
+            ('initial_training', 'refit', 'full_history')] == [0, 0, 11]
+    assert not a80['feasibility']['full_history']['row_requirement_met']
+    b85, b90 = blocks['B85-B89'], blocks['B90-B94']
+    assert b85['test_data_leads'] == list(range(25, 37))
+    assert b85['test_bridge_months'] == 24 and b85['test_scope'] == 'long_gap'
+    assert b85['future_bridge_months'] == 48 and b85['future_data_leads'] == list(range(49, 61))
+    assert b90['future_bridge_months'] == 72 and b90['future_data_leads'] == list(range(73, 85))
+    assert b85['feasibility']['refit']['potential_usable_rows'] == 11
+    assert b90['feasibility']['refit']['potential_usable_rows'] == 11
+    assert '2021-01' not in b85['feasibility']['full_history']['eligible_error_target_months']
+    assert '2021-02' in b85['feasibility']['full_history']['eligible_error_target_months']
+    assert blocks['A15-A19']['feasibility']['initial_training']['mase_pair_count'] == 0
+    assert blocks['A15-A19']['feasibility']['initial_training']['mase_scale'] is None
+    assert blocks['A15-A19']['feasibility']['refit']['mase_scale'] == 6
+    for code in ('B25-B34', 'A15-A19'):
+        assert blocks[code]['feasibility']['initial_training']['lag_available_rows']['12'] == 0
+    assert '2016-01' in blocks['A15-A19']['initial_training']['observed_zero_months']
+    assert '2020-01' in blocks['A00-A09']['initial_training']['unknown_months']
+
+
+def test_track_b_changed_source_is_not_silently_accepted(tmp_path):
+    from dashboard.monthly.forecasting.evaluation import prepare_track_b_manifest
+
+    altered = tmp_path / 'different.csv'
+    altered.write_text('year,month_number,icd10_block,consultation_count\n2025,1,A80-A89,1\n')
+    with pytest.raises(ValueError, match='Canonical source differs'):
+        prepare_track_b_manifest(altered)

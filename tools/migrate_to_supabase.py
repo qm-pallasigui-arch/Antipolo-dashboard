@@ -18,7 +18,8 @@ sys.path.insert(0, str(ROOT))
 
 TABLES = ('users', 'sessions', 'login_failures', 'datasets', 'notifications',
           'notification_reads', 'audit', 'notes', 'forecasts', 'forecast_values',
-          'forecast_batches', 'forecast_batch_history', 'rankings', 'reports')
+          'forecast_batches', 'forecast_batch_history', 'rankings', 'reports',
+          'mfa_credentials', 'mfa_challenges', 'mfa_recovery_codes', 'mfa_failures')
 
 
 def digest_rows(rows):
@@ -36,13 +37,15 @@ def read_snapshot(path):
         if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok' or db.execute('PRAGMA foreign_key_check').fetchall():
             raise ValueError('Source integrity checks failed; retain the source and inspect it before migration.')
         actual = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-        if actual != set(TABLES):
+        if actual not in (set(TABLES), set(TABLES) - {'mfa_credentials', 'mfa_challenges', 'mfa_recovery_codes', 'mfa_failures'}):
             raise ValueError('Source schema differs from the supported application schema; no tables may be silently omitted.')
         for (payload,) in db.execute('SELECT payload FROM forecast_batches'):
             if json.loads(payload)['status'] in ('queued', 'running', 'cancelling'):
                 raise ValueError('Resolve queued/running/cancelling forecasts and stop local writers before migration.')
         data = {}
         for table in TABLES:
+            if table not in actual:
+                continue  # Supported pre-MFA snapshot; target initializes the new tables empty.
             columns = db.execute(f'PRAGMA table_info("{table}")').fetchall()
             rows = db.execute(f'SELECT * FROM "{table}"').fetchall()
             data[table] = dict(columns=[c[1] for c in columns], rows=rows,

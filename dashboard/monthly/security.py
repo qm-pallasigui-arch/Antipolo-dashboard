@@ -15,6 +15,8 @@ from .repositories.batch_repository import BatchRepository
 from .components import panel_header_markup, application_shell_markup
 from .navigation import NAV_PAGES, NAV_LABELS, ROLE_LABELS
 from .typography import FONT_DIRECTORY, FONT_FILES, PUBLIC_FONT_PATHS
+from . import mfa
+from cryptography.fernet import InvalidToken
 from urllib.parse import quote
 
 PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -64,6 +66,7 @@ def change_user(store, actor, user_id, role, active):
                 raise ValueError('Keep at least one active administrator.')
         db.execute('UPDATE users SET role=?,active=? WHERE id=?', (role, active, user_id))
         db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
+        db.execute('DELETE FROM mfa_challenges WHERE user_id=?', (user_id,))
         store.audit(actor['id'], 'user_updated', user_id, db)
         store.notify('security', 'Account permissions updated', f'Account “{user["username"]}” is now {"active" if active else "inactive"} with the role {ROLE_LABELS[role]}.', 'Security', role='admin', db=db)
 
@@ -79,6 +82,7 @@ def reset_password(store, actor, user_id, password):
             raise ValueError('User not found.')
         db.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(password), user_id))
         db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
+        db.execute('DELETE FROM mfa_challenges WHERE user_id=?', (user_id,))
         db.execute('DELETE FROM login_failures WHERE username=?', (user['username'],))
         store.audit(actor['id'], 'password_reset', user_id, db)
         store.notify('security', 'Password reset completed',
@@ -93,6 +97,7 @@ def current_user():
 
 
 def install_security(server, store):
+    encryption = mfa.cipher()  # Invalid configured keys fail startup without disclosing the value.
     @server.context_processor
     def shell_context():
         user = getattr(g, 'user', None)
@@ -129,10 +134,18 @@ def install_security(server, store):
             return None
         token = session.get('token')
         if token:
-            row = store.select('''SELECT u.* FROM users u JOIN sessions s ON u.id=s.user_id
+            row = store.select('''SELECT u.*,m.user_id AS mfa_enrolled FROM users u JOIN sessions s ON u.id=s.user_id
+                LEFT JOIN mfa_credentials m ON m.user_id=u.id
                 WHERE s.token=? AND s.expires>? AND u.active=1''', (token, time.time()), one=True)
             if row:
-                g.user = dict(row)
+                if row['mfa_enrolled'] and not encryption:
+                    abort(503, description='Second-factor configuration unavailable; contact your administrator.')
+                if (encryption or row['mfa_enrolled']) and not session.get('mfa_verified'):
+                    with store.connect() as db:
+                        db.execute('DELETE FROM sessions WHERE token=?', (token,))
+                    session.clear()
+                else:
+                    g.user = dict(row)
         if request.method == 'POST':
             # Forms use CSRF tokens. Dash JSON uses browser same-origin enforcement
             # plus an exact Origin check; cross-site requests are never accepted.
@@ -151,7 +164,7 @@ def install_security(server, store):
                         session['csrf'] = secrets.token_hex(24)
                         return redirect('/login?expired=1', code=303)
                     abort(403)
-        if request.path in ('/login', '/password-help', '/healthz', '/monthly-theme.css', '/monthly-ui.js'):
+        if request.path in ('/login', '/password-help', '/mfa', '/mfa/cancel', '/healthz', '/monthly-theme.css', '/monthly-ui.js'):
             return None
         if not g.user:
             if request.path.startswith('/_dash') or request.method != 'GET':
@@ -166,7 +179,7 @@ def install_security(server, store):
 
     @server.after_request
     def prevent_private_page_caching(response):
-        if request.path in ('/login', '/password-help', '/logout', '/account', '/') or request.path.startswith('/_dash'):
+        if request.path in ('/login', '/password-help', '/mfa', '/mfa/cancel', '/logout', '/account', '/') or request.path.startswith('/_dash'):
             response.headers['Cache-Control'] = 'no-store'
         return response
 
@@ -198,11 +211,19 @@ def install_security(server, store):
                 row = db.execute('SELECT * FROM users WHERE username=?', (username,)).fetchone()
                 valid = failures < 10 and row and check_password_hash(row['password_hash'], password) and row['active']
                 if valid:
+                    enrolled = db.execute('SELECT user_id FROM mfa_credentials WHERE user_id=?', (row['id'],)).fetchone()
+                    if enrolled and not encryption:
+                        return render_template_string(PAGE, title='Sign in', error='Second-factor verification is unavailable. Contact your administrator.', body=''), 503
                     old_token = session.get('token')
                     if old_token:
                         db.execute('DELETE FROM sessions WHERE token=?', (old_token,))
                     session.clear()
                     session.permanent = True
+                    if encryption:
+                        session['csrf'] = secrets.token_hex(24)
+                        session['mfa_challenge'] = mfa.challenge(store, db, row['id'], encryption)
+                        db.execute('DELETE FROM login_failures WHERE username=?', (username,))
+                        return redirect('/mfa')
                     session['token'] = secrets.token_hex(32)
                     session['csrf'] = secrets.token_hex(24)
                     db.execute('INSERT INTO sessions VALUES (?,?,?)', (session['token'], row['id'], time.time() + 28800))
@@ -212,7 +233,7 @@ def install_security(server, store):
                 db.execute('INSERT INTO login_failures VALUES (?,?)', (username, time.time()))
                 store.audit(None, 'login_failed', db=db)
                 error = 'Login failed. Check credentials and account status; after repeated failures wait 15 minutes.'
-        body = render_template_string('''<form method="post" data-busy-form><input type="hidden" name="csrf" value="{{csrf}}">
+        body = render_template_string('''<p>Consultation trends and research forecasts for ages 5–19 in Antipolo City. Sign in with your authorized account.</p><form method="post" data-busy-form><input type="hidden" name="csrf" value="{{csrf}}">
             <label for="login-username">Username or email</label><input id="login-username" name="username" value="{{username}}" required autocomplete="username" autocapitalize="none" spellcheck="false">
             <label for="login-password">Password</label><div class="m-password-field">
             <input id="login-password" name="password" type="password" required autocomplete="current-password" aria-describedby="caps-lock">
@@ -221,6 +242,46 @@ def install_security(server, store):
             <button type="submit" class="m-login-submit" data-busy-label="Signing in…">Sign in</button><p data-form-status role="status"></p></form>
             <a class="m-recovery-link" href="/password-help">Forgot password?</a>''', csrf=session['csrf'], username=request.form.get('username', ''))
         return render_template_string(PAGE, title='Sign in', error=error, body=body, compact=True)
+
+    @server.route('/mfa', methods=['GET', 'POST'])
+    def second_factor():
+        token = session.get('mfa_challenge', '')
+        pending = mfa.pending(store, token) if token else None
+        if not pending:
+            return redirect('/login?expired=1')
+        if not encryption:
+            return render_template_string(PAGE, title='Verify sign in', error='Second-factor verification is unavailable. Contact your administrator.', body=''), 503
+        error = ''
+        if request.method == 'POST':
+            authenticated, error, recovery = mfa.verify(store, token, request.form.get('code', ''), encryption)
+            if authenticated:
+                session.clear()
+                session.permanent = True
+                session['token'] = authenticated
+                session['csrf'] = secrets.token_hex(24)
+                session['mfa_verified'] = True
+                if recovery:
+                    body = render_template_string('''<p role="status">Second factor verified and enabled.</p><p>Save these recovery codes privately now. Each works once, together with your password. They will not be displayed again. Refreshing this page closes this view.</p><ul>{% for code in codes %}<li><code>{{code}}</code></li>{% endfor %}</ul><a class="m-button m-button--primary" href="/">I saved my recovery codes — continue</a>''', codes=recovery)
+                    return render_template_string(PAGE, title='Save recovery codes', error='', body=body)
+                return redirect('/')
+        enrollment = bool(pending['enrollment_secret'])
+        seed = ''
+        if enrollment:
+            try:
+                seed = encryption.decrypt(pending['enrollment_secret'].encode()).decode()
+            except (InvalidToken, ValueError, UnicodeError):
+                return render_template_string(PAGE, title='Set up two-factor authentication', error='Enrollment is unavailable. Contact your administrator.', body=''), 503
+        body = render_template_string('''{% if enrollment %}<p>All accounts require an authenticator after secure setup. Add an account manually in your authenticator app, choose a time-based six-digit code and enter this setup key. Keep the key private.</p><label for="mfa-setup-key">Authenticator setup key</label><input id="mfa-setup-key" value="{{seed}}" readonly autocomplete="off"><p>Enter the current code to verify enrollment. Setup expires five minutes after password verification.</p>{% else %}<p>Enter your current six-digit authenticator code, or one unused recovery code. This sign-in step expires after five minutes.</p>{% endif %}<form method="post" data-busy-form><input type="hidden" name="csrf" value="{{csrf}}"><label for="mfa-code">{{'Authenticator code' if enrollment else 'Authenticator or recovery code'}}</label><input id="mfa-code" name="code" required maxlength="64" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" aria-describedby="mfa-code-help"><p id="mfa-code-help">Codes are accepted only once. After repeated failures, wait 15 minutes. Never share a code with anyone.</p><button type="submit" class="m-button m-button--primary" data-busy-label="Verifying…">{{'Verify and enable two-factor authentication' if enrollment else 'Verify sign in'}}</button><p data-form-status role="status"></p></form><form method="post" action="/mfa/cancel"><input type="hidden" name="csrf" value="{{csrf}}"><button class="m-button m-button--secondary">Cancel sign in</button></form><p>Lost your authenticator and recovery codes? Ask another administrator to verify your identity and reset the second factor. Password reset alone does not remove it.</p>''', enrollment=enrollment, seed=seed, csrf=session['csrf'])
+        return render_template_string(PAGE, title='Set up two-factor authentication' if enrollment else 'Verify sign in', error=error, body=body)
+
+    @server.post('/mfa/cancel')
+    def cancel_second_factor():
+        token = session.get('mfa_challenge')
+        if token:
+            with store.connect() as db:
+                db.execute('DELETE FROM mfa_challenges WHERE token_hash=?', (mfa.digest(token),))
+        session.clear()
+        return redirect('/login')
 
     @server.route('/password-help', methods=['GET', 'POST'])
     def password_help():
@@ -239,7 +300,7 @@ def install_security(server, store):
                     store.audit(None, 'password_reset_requested', user['id'], db)
             return redirect('/password-help?sent=1', code=303)
         body = render_template_string('''{% if sent %}<p role="status">If this account exists, an administrator has been notified. Repeated requests within 15 minutes are combined.</p><p>An administrator must verify your identity before resetting your password. No password has been changed.</p>{% else %}
-            <p>Send a password-reset request to the administrators in this app.</p>
+            <p>Send a password-reset request to the administrators in this app. Recovery is handled by an administrator; no automatic email is sent. Contact your administrator through your established support channel for follow-up.</p>
             <form method="post" data-busy-form><input type="hidden" name="csrf" value="{{csrf}}">
             <label for="recovery-username">Username or email</label><input id="recovery-username" name="username" required autocomplete="username" autocapitalize="none" spellcheck="false">
             <button type="submit" class="m-login-submit" data-busy-label="Sending request…">Notify administrator</button><p data-form-status role="status"></p></form>{% endif %}
@@ -275,6 +336,11 @@ def install_security(server, store):
                         raise ValueError('Verify the account owner’s identity before resetting the password.')
                     reset_password(store, g.user, int(request.form['user_id']), request.form.get('password', ''))
                     return redirect('/account?reset=1')
+                elif request.form.get('action') == 'reset_mfa':
+                    if request.form.get('identity_verified') != 'yes':
+                        raise ValueError('Verify the account owner’s identity before resetting the second factor.')
+                    mfa.reset(store, g.user, int(request.form['user_id']))
+                    session['account_notice'] = 'Second factor reset. Existing sessions were revoked; secure enrollment is required at the next sign-in.'
                 else:
                     change_user(store, g.user, int(request.form['user_id']), request.form.get('role'), int(request.form['active']))
                     session['account_notice'] = 'Account changes saved. Existing sessions for that account were signed out.'
@@ -282,21 +348,20 @@ def install_security(server, store):
             except (ValueError, __import__('sqlite3').IntegrityError) as exc:
                 error = str(exc) if not isinstance(exc, __import__('sqlite3').IntegrityError) else 'Username already exists.'
         with store.connect() as db:
-            users = db.execute('SELECT id,username,role,active FROM users ORDER BY id').fetchall()
-        body = render_template_string('''<a href="/">Return to dashboard</a><p>Administrators upload and activate datasets, generate forecasts and manage accounts. Viewers inspect results and export reports.</p>{% if reset %}<p role="status">Password reset completed. Share the new password securely with the verified account owner.</p>{% endif %}{% if notice %}<p class="m-notice m-notice--success" role="status">{{notice}}</p>{% endif %}<div class="m-layout-grid m-security-grid"><section class="m-panel m-span-4" id="m-create-account">{{panel_header("Create authorized user")}}<form method="post">
-            <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="create">
-            <label>Username/email <input name="username" required minlength="3"></label>
-            <label for="create-password">Initial password</label><div class="m-password-field"><input id="create-password" name="password" type="password" required minlength="12" autocomplete="new-password" aria-describedby="password-help">
-            <button type="button" class="m-password-toggle" data-password-toggle="create-password" aria-controls="create-password" aria-pressed="false">Show password</button></div><p id="password-help">Use at least 12 characters.</p>
-            <label>Role <select name="role"><option value="viewer">Authorized Viewer / Health User</option><option value="admin">Administrator / Researcher</option></select></label><button class="m-button m-button--primary">Create account</button></form></section>
-            <section class="m-panel m-span-8" id="m-manage-accounts">{{panel_header("Manage accounts")}}{% for u in users %}<article class="m-account-record"><form method="post" class="m-user-row" data-dirty-form onsubmit="return confirm('Save these account changes? Existing sessions for this account will be signed out.')"><strong>{{u.username}}{% if u.id == g.user.id %} (your account){% endif %}</strong>
+            users = db.execute('SELECT u.id,u.username,u.role,u.active,m.user_id AS mfa_enrolled FROM users u LEFT JOIN mfa_credentials m ON m.user_id=u.id ORDER BY u.id').fetchall()
+        body = render_template_string('''<a href="/">Return to dashboard</a><p>Administrators upload and activate datasets, generate forecasts and manage accounts. Viewers inspect results and export reports.</p>{% if reset %}<p class="m-notice m-notice--success" role="status">Password reset completed. Share the new password securely with the verified account owner.</p>{% endif %}{% if notice %}<p class="m-notice m-notice--success" role="status">{{notice}}</p>{% endif %}<div class="m-layout-grid m-security-grid"><section class="m-panel m-span-8" id="m-manage-accounts">{{panel_header("Manage accounts")}}{% for u in users %}<article class="m-account-record"><p><strong>{{u.username}}</strong> / {{roles[u.role]}} / {{"Active" if u.active else "Inactive"}}</p><details class="m-disclosure"><summary>Edit permissions for {{u.username}}</summary><div class="m-disclosure-body"><form method="post" class="m-user-row" data-dirty-form onsubmit="return confirm('Save these account changes? Existing sessions for this account will be signed out.')"><strong>{{u.username}}{% if u.id == g.user.id %} (your account){% endif %}</strong>
             <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="user_id" value="{{u.id}}">
             <label>Role<select name="role" {% if u.id == g.user.id %}disabled{% endif %}>{% for role in ['admin','viewer'] %}<option value="{{role}}" {{'selected' if role==u.role else ''}}>{{roles[role]}}</option>{% endfor %}</select></label>
-            <label>Account status<select name="active" {% if u.id == g.user.id %}disabled{% endif %}><option value="1" {{'selected' if u.active else ''}}>Active</option><option value="0" {{'selected' if not u.active else ''}}>Inactive</option></select></label><button class="m-button m-button--secondary" disabled>Save account</button></form>{% if u.id == g.user.id %}<p class="m-muted">You cannot demote or disable your own administrator account. Ask another administrator to make this change.</p>{% endif %}
+            <label>Account status<select name="active" {% if u.id == g.user.id %}disabled{% endif %}><option value="1" {{'selected' if u.active else ''}}>Active</option><option value="0" {{'selected' if not u.active else ''}}>Inactive</option></select></label><button class="m-button m-button--secondary" disabled>Save account</button></form>{% if u.id == g.user.id %}<p class="m-muted">You cannot demote or disable your own administrator account. Ask another administrator to make this change.</p>{% endif %}</div></details>
             <details class="m-disclosure"><summary>Reset password for {{u.username}}</summary><div class="m-disclosure-body"><form method="post" onsubmit="return confirm('Reset this password and sign out all existing sessions for this account?')">
             <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="reset_password"><input type="hidden" name="user_id" value="{{u.id}}">
             <p>Verify identity using your established contact channel. A notification alone does not prove account ownership. Share the new password securely.</p>
             <label>Identity verification<select name="identity_verified" required><option value="">Choose after verification</option><option value="yes">I verified the account owner’s identity</option></select></label>
             <label for="reset-password-{{u.id}}">New password</label><div class="m-password-field"><input id="reset-password-{{u.id}}" name="password" type="password" required minlength="12" autocomplete="new-password">
-            <button type="button" class="m-password-toggle" data-password-toggle="reset-password-{{u.id}}" aria-controls="reset-password-{{u.id}}" aria-pressed="false">Show password</button></div><button class="m-button m-button--secondary">Reset password</button></form></div></details></article>{% endfor %}</section></div>''', users=users, csrf=session['csrf'], reset=request.args.get('reset') == '1', notice=session.pop('account_notice', ''))
+            <button type="button" class="m-password-toggle" data-password-toggle="reset-password-{{u.id}}" aria-controls="reset-password-{{u.id}}" aria-pressed="false">Show password</button></div><button class="m-button m-button--secondary">Reset password</button></form></div></details><p>Second factor: {{'Enabled' if u.mfa_enrolled else 'Not enrolled'}}</p>{% if u.id != g.user.id %}<details class="m-disclosure"><summary>Reset second factor for {{u.username}}</summary><div class="m-disclosure-body"><form method="post" onsubmit="return confirm('Reset this second factor and revoke all sessions? The owner must enroll again at next sign-in.')"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="reset_mfa"><input type="hidden" name="user_id" value="{{u.id}}"><p>Use recovery codes first. Verify identity through the established contact channel before resetting. This does not reset the password.</p><label>Identity verification<select name="identity_verified" required><option value="">Choose after verification</option><option value="yes">I verified the account owner's identity</option></select></label><button class="m-button m-button--secondary">Reset second factor</button></form></div></details>{% endif %}</article>{% endfor %}</section><section class="m-panel m-span-4" id="m-create-account">{{panel_header("Create authorized user")}}<form method="post">
+            <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="action" value="create">
+            <label>Username/email <input name="username" required minlength="3"></label>
+            <label for="create-password">Initial password</label><div class="m-password-field"><input id="create-password" name="password" type="password" required minlength="12" autocomplete="new-password" aria-describedby="password-help">
+            <button type="button" class="m-password-toggle" data-password-toggle="create-password" aria-controls="create-password" aria-pressed="false">Show password</button></div><p id="password-help">Use at least 12 characters.</p>
+            <label>Role <select name="role"><option value="viewer">Authorized Viewer / Health User</option><option value="admin">Administrator / Researcher</option></select></label><button class="m-button m-button--primary">Create account</button></form></section></div>''', users=users, csrf=session['csrf'], reset=request.args.get('reset') == '1', notice=session.pop('account_notice', ''))
         return render_template_string(PAGE, title='Security · User management', body=body, error=error)

@@ -300,7 +300,7 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
 .m-shell main,.m-shell #m-content,.m-shell .js-plotly-plot{min-width:0;max-width:100%}
 .m-shell .m-auth{margin:0 auto var(--space-4)}
 .m-shell .m-account-heading{margin-bottom:var(--space-4)}
-.monthly-app.m-login-shell>main{width:100%;max-width:420px;margin:auto 0}
+.monthly-app.m-login-shell>main{width:100%;max-width:420px;margin:0}
 @media(max-width:1199px){
  .m-shell .m-workspace{margin-left:0}
  .m-shell .m-sidebar{display:none}
@@ -323,3 +323,18 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
  .m-shell .m-kpi-strip .m-metric{border-left:0;border-top:1px solid var(--m-border)}
  .m-shell .m-kpi-strip .m-metric:first-child{border-top:0}
 }
+
+/* Staff workflows: compact secondary actions using the existing spacing tokens. */
+.m-shell .m-filter-fields{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-bottom:var(--space-3)}
+.m-shell .m-filter-fields>div{flex:1;min-width:min(240px,100%)}
+.m-shell .m-report-option{padding:var(--space-3) 0;border-bottom:1px solid var(--m-border)}
+.m-shell .m-report-option:first-child{padding-top:0}
+.m-shell .m-report-option:last-child{padding-bottom:0;border-bottom:0}
+.m-shell .m-report-option h3{margin:0 0 var(--space-2)}
+.m-shell .m-report-option p{margin:0 0 var(--space-3)}
+.m-shell .m-report-grid{gap:var(--space-3)}
+.m-shell .m-activity-item{padding:var(--space-3) 0}
+.m-shell .m-activity-item p{margin:var(--space-2) 0}
+.m-shell .m-activity-heading{flex-wrap:wrap;gap:var(--space-2)}
+.m-shell .m-account-record>.m-disclosure{margin-top:var(--space-2);margin-bottom:var(--space-2)}
+.m-shell #m-create-account form{max-width:75ch}

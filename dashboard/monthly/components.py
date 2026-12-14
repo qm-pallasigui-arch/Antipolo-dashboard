@@ -231,7 +231,7 @@ def format_number(value, key=''):
     return f'{value:,.0f}'
 
 
-def table(rows, columns=None):
+def table(rows, columns=None, *, filterable=False):
     rows = [{**row, 'icd10_description': disease_label(row['icd10_description'])} if 'icd10_description' in row else row for row in rows]
     if not rows:
         return empty_state('No records yet', 'Records will appear here when they are available.')
@@ -242,11 +242,12 @@ def table(rows, columns=None):
               'mae': 'MAE', 'rmse': 'RMSE', 'mase': 'MASE', 'disease_group': 'Disease group',
               'forecast_value': 'Estimated consultations', 'rank': 'Rank'}
     numeric = [k for k in columns if any(isinstance(r.get(k), Real) and not isinstance(r.get(k), bool) for r in rows)]
-    if len(rows) > 50:
+    if len(rows) > 50 or filterable:
         # Send compact records, not thousands of individual React components.
         # Native paging/sorting operates over all records but mounts only 25 rows.
         return html.Div([
-            html.P(f'{len(rows):,} records · 25 per page. Sort using a column heading.', className='m-muted'),
+            html.P(f'{len(rows):,} records · 25 per page. Sort using a column heading.' +
+                   (' Filter beneath each column heading; combine filters to narrow the results. Clear a filter to restore rows.' if filterable else ''), className='m-muted'),
             dash_table.DataTable(
                 data=[{k: row.get(k) if k in numeric else display_value(row.get(k), k) for k in columns} for row in rows],
                 columns=[dict(name=labels.get(k, k.replace('_', ' ').capitalize()), id=k,
@@ -254,6 +255,7 @@ def table(rows, columns=None):
                         scheme=Scheme.fixed, group=Group.no if k == 'year' else Group.yes, nully='Unknown / unavailable')}
                        if k in numeric else {'type': 'text'})) for k in columns],
                 page_action='native', page_size=25, sort_action='native', sort_mode='single',
+                filter_action='native' if filterable else 'none',
                 cell_selectable=False,
                 # Alignment follows inferred column types; static styling lives in CSS.
                 style_cell_conditional=[{'if': {'column_id': k}, 'textAlign': 'right'} for k in numeric])

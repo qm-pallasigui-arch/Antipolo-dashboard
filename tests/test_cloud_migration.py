@@ -58,6 +58,22 @@ def test_unknown_tables_are_not_silently_omitted(source, tmp_path):
         snapshot(store.path, tmp_path / 'unknown-backup.sqlite3')
 
 
+def test_legacy_fourteen_table_snapshot_upgrades_without_changing_existing_content(source, tmp_path):
+    store, _, _ = source
+    backup = tmp_path / 'legacy.sqlite3'
+    snapshot(store.path, backup)
+    with sqlite3.connect(backup) as db:
+        for table in ('mfa_credentials', 'mfa_challenges', 'mfa_recovery_codes', 'mfa_failures'):
+            db.execute(f'DROP TABLE {table}')
+    before = inventory(read_snapshot(backup))
+    assert len(before) == 14
+    Store(backup, is_prototype=True)
+    after = inventory(read_snapshot(backup))
+    assert len(after) == 18
+    assert all(after[table] == value for table, value in before.items())
+    assert all(after[table]['rows'] == 0 for table in set(after) - set(before))
+
+
 @pytest.mark.skipif(not os.environ.get('TEST_SUPABASE_DATABASE_URL'), reason='Dedicated PostgreSQL migration test connection not configured')
 def test_real_postgres_import_preserves_data_and_identity_sequences(source, tmp_path, monkeypatch):
     import psycopg

@@ -1,0 +1,445 @@
+{
+  "protocol_id": "TRACK-B-20261214-v1",
+  "schema_version": 1,
+  "model_family": "Prophet + XGBoost",
+  "methodology_status": "selected_for_preparation_approval_pending",
+  "sources": {
+    "canonical_csv": "Antipolo_ICD10_Canonical_Monthly_2016_2025.csv",
+    "canonical_csv_sha256": "bcac03c6cb814a5a06bf5dc3a683ca0916afc5fde23f735b5a7df831b5ba89cb",
+    "canonical_xlsx_sha256": "26137a8d1754de0da62d867b63b7a94b0157e8e208a0f25f0a2dce0806de35a3",
+    "manuscript": "BRPM_Chapter1-5.pdf",
+    "manuscript_sha256": "bcf3b2ee4b383d2e77ad294a6d4e77f916584976cbe3a1db3c33516c7bc27fc9"
+  },
+  "approval": {
+    "required_roles": [
+      "researcher",
+      "adviser"
+    ],
+    "required_groups": [
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06",
+      "B07",
+      "B08"
+    ],
+    "exceptions_require_versioned_amendment": true
+  },
+  "partitions": [
+    {
+      "block": "A00-A09",
+      "training_start": "2016-01",
+      "training_end": "2023-12",
+      "validation_year": 2024,
+      "test_year": 2025,
+      "test_scope": "primary"
+    },
+    {
+      "block": "B00-B09",
+      "training_start": "2016-01",
+      "training_end": "2023-12",
+      "validation_year": 2024,
+      "test_year": 2025,
+      "test_scope": "primary"
+    },
+    {
+      "block": "B25-B34",
+      "training_start": "2017-01",
+      "training_end": "2023-12",
+      "validation_year": 2024,
+      "test_year": 2025,
+      "test_scope": "primary"
+    },
+    {
+      "block": "A15-A19",
+      "training_start": "2016-01",
+      "training_end": "2023-12",
+      "validation_year": 2024,
+      "test_year": 2025,
+      "test_scope": "primary"
+    },
+    {
+      "block": "B85-B89",
+      "training_start": "2016-01",
+      "training_end": "2017-12",
+      "validation_year": 2018,
+      "test_year": 2021,
+      "test_scope": "long_gap"
+    },
+    {
+      "block": "B90-B94",
+      "training_start": "2016-01",
+      "training_end": "2017-12",
+      "validation_year": 2018,
+      "test_year": 2019,
+      "test_scope": "primary"
+    },
+    {
+      "block": "A80-A89",
+      "training_start": "2023-01",
+      "training_end": "2023-12",
+      "validation_year": 2024,
+      "test_year": 2025,
+      "test_scope": "primary"
+    }
+  ],
+  "execution": {
+    "seed": 12345,
+    "threads": 1,
+    "reference_versions": {
+      "prophet": "1.5.0",
+      "xgboost": "3.4.1"
+    },
+    "package_and_compiler_lock_required_before_execution": true,
+    "no_database_or_deployment_changes": true
+  },
+  "residuals": {
+    "method": "expanding_window_out_of_sample",
+    "target": "observed_minus_raw_unfloored_prophet",
+    "minimum_observed_months": 24,
+    "minimum_elapsed_calendar_months": 24,
+    "origin": "end_of_previous_calendar_month",
+    "previous_month_must_be_observed": true,
+    "horizon_months": 1,
+    "refit": "from_scratch_at_every_eligible_origin",
+    "candidate_fixed_within_library": true,
+    "warm_start": false,
+    "unknown_target": "no_label",
+    "unobserved_origin_month": "no_label",
+    "historical_fit_failure": "missing_error_with_reason_continue_other_origins",
+    "infrastructure_interruption": "candidate_incomplete",
+    "retry": "same_settings_only_after_documented_infrastructure_repair_retain_attempts",
+    "cache_key": [
+      "dataset_sha256",
+      "allowed_date_manifest",
+      "candidate_id",
+      "configuration_sha256",
+      "software_versions",
+      "seed"
+    ],
+    "ledger_fields": [
+      "block",
+      "partition",
+      "origin_date",
+      "origin_month",
+      "last_observed_month",
+      "fit_start",
+      "fit_end",
+      "fit_count",
+      "target_month",
+      "horizon",
+      "raw_prediction",
+      "actual",
+      "error",
+      "seed",
+      "versions",
+      "status",
+      "warnings",
+      "failure_reason",
+      "elapsed_seconds",
+      "dataset_sha256",
+      "configuration_sha256",
+      "candidate_id"
+    ]
+  },
+  "features": {
+    "calendar_lags": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "additional_features": [],
+    "missing_value": "NaN",
+    "keep_partial_rows": true,
+    "minimum_available_lags_per_training_row": 1,
+    "target_must_be_finite": true,
+    "minimum_usable_rows": 12,
+    "minimum_is_not_statistical_adequacy_claim": true
+  },
+  "recursion": {
+    "base_fit": "once_per_allowed_partition",
+    "start": "month_after_last_observed_source_month",
+    "end": "last_requested_target_month",
+    "state_append": "raw_predicted_error",
+    "trailing_bridge": "model_only_predictions",
+    "interior_gap_labels": "never_impute",
+    "all_missing_future_features": "residual_state_unavailable",
+    "nonfinite_or_failed_step": "invalidate_complete_hybrid_path",
+    "actual_validation_or_test_updates": false,
+    "alpha_affects_state": false,
+    "maximum_gap_months": null
+  },
+  "prophet": {
+    "fixed": {
+      "growth": "linear",
+      "seasonality_mode": "additive",
+      "yearly_seasonality": 3,
+      "weekly_seasonality": false,
+      "daily_seasonality": false,
+      "n_changepoints": 10,
+      "changepoint_range": 0.8,
+      "holidays": null,
+      "external_regressors": [],
+      "uncertainty_samples": 0,
+      "mcmc_samples": 0,
+      "scaling": "absmax",
+      "holidays_prior_scale": 10,
+      "interval_width": 0.8
+    },
+    "grid": {
+      "changepoint_prior_scale": [
+        0.01,
+        0.05,
+        0.1
+      ],
+      "seasonality_prior_scale": [
+        1,
+        10
+      ]
+    },
+    "optimizer": {
+      "backend": "CMDSTANPY",
+      "algorithm": "LBFGS",
+      "iter": 10000,
+      "timeout_seconds": 180,
+      "newton_fallback": false
+    }
+  },
+  "xgboost": {
+    "fixed": {
+      "booster": "gbtree",
+      "objective": "reg:squarederror",
+      "device": "cpu",
+      "tree_method": "hist",
+      "max_bin": 256,
+      "min_child_weight": 1,
+      "gamma": 0,
+      "subsample": 1,
+      "colsample_bytree": 1,
+      "colsample_bylevel": 1,
+      "colsample_bynode": 1,
+      "reg_alpha": 0,
+      "reg_lambda": 1,
+      "max_delta_step": 0,
+      "base_score": 0,
+      "grow_policy": "depthwise",
+      "random_state": 12345,
+      "n_jobs": 1
+    },
+    "grid": {
+      "max_depth": [
+        2,
+        3
+      ],
+      "learning_rate": [
+        0.03,
+        0.1
+      ],
+      "n_estimators": [
+        100,
+        300
+      ]
+    },
+    "early_stopping": false
+  },
+  "combination": {
+    "alphas": [
+      1,
+      0.5
+    ],
+    "hybrid": "max(0, raw_prophet + alpha * raw_predicted_error)",
+    "baseline": "max(0, raw_prophet)",
+    "correction_clip": null,
+    "pre_addition_prophet_floor": false,
+    "residual_target_floor": false,
+    "rounding": "display_only",
+    "comparison_fields": [
+      "mae",
+      "rmse",
+      "mase_if_defined",
+      "target_errors",
+      "correction_range",
+      "zero_floor_count",
+      "mae_direct_minus_shrinkage"
+    ]
+  },
+  "selection": {
+    "fixed_origin_validation_months": 12,
+    "complete_path_required": true,
+    "primary_metric": "mae",
+    "absolute_tie_tolerance": 1e-9,
+    "hybrid_ties": [
+      "rmse",
+      "lower_max_depth",
+      "fewer_n_estimators",
+      "lower_learning_rate",
+      "alpha_1_before_0.5",
+      "ascending_prophet_id",
+      "ascending_xgboost_id"
+    ],
+    "baseline_ties": [
+      "rmse",
+      "ascending_prophet_id"
+    ],
+    "mase_used_for_selection": false,
+    "pending_or_interrupted_blocks_selection": true,
+    "terminal_failure_retained": true,
+    "baseline_selected_independently": true,
+    "retain_matched_hybrid_prophet_component": true,
+    "reference_if_selection_unavailable": {
+      "prophet_id": "P03",
+      "xgboost_id": "X01",
+      "alpha": 1
+    },
+    "reference_label": "reference_untuned",
+    "test_access_during_selection": false,
+    "freeze_before_refit_and_test": true
+  },
+  "evaluation": {
+    "design": "retrospective_locked_holdout",
+    "fresh_prospective_claim": false,
+    "validation_updates_with_actuals": false,
+    "test_updates_with_actuals": false,
+    "refit": "initial_training_plus_validation_after_selection_freeze",
+    "save_complete_test_path_before_scoring": true,
+    "same_observed_targets_for_models": true,
+    "primary_data_leads": [
+      1,
+      12
+    ],
+    "long_gap_separate": true
+  },
+  "mase": {
+    "season_calendar_months": 12,
+    "minimum_observed_pairs": 12,
+    "scale": "mean_absolute_difference_of_observed_calendar_pairs",
+    "validation_scale": "initial_training_only",
+    "test_scale": "refit_only",
+    "finite_positive_scale_required": true,
+    "undefined_reasons": [
+      "insufficient_pairs",
+      "zero_scale",
+      "nonfinite_scale"
+    ],
+    "undefined_value": null,
+    "predicted_bridge_values_excluded": true,
+    "explicit_zero_is_observed": true,
+    "alternative_denominator_fallback": false
+  },
+  "aggregation": {
+    "population": "common_complete_primary_prophet_and_hybrid_blocks",
+    "mae": "equal_block_mean",
+    "rmse": "sqrt_mean_squared_block_rmse",
+    "mase": "equal_block_mean_common_defined_scale_subset",
+    "report_block_ids_and_denominators": true,
+    "zero_members": null,
+    "long_gap_separate": true,
+    "baseline_only_separate": true
+  },
+  "future": {
+    "reference_origin": "2025-12-31",
+    "target_start": "2026-01",
+    "target_end": "2026-12",
+    "horizon_months": 12,
+    "phase": "separate_full_history_after_locked_evaluation",
+    "actual_execution_timestamp_required": true,
+    "reference_origin_is_not_actual_execution_time": true,
+    "all_seven_attempts_required": true,
+    "technical_prerequisite_failure_is_recorded": true
+  },
+  "statuses": {
+    "forecast": [
+      "queued",
+      "running",
+      "completed",
+      "unavailable",
+      "failed",
+      "cancelled",
+      "interrupted"
+    ],
+    "evaluation": [
+      "not_run",
+      "running",
+      "completed_primary",
+      "completed_long_gap",
+      "unavailable",
+      "failed"
+    ],
+    "selection": [
+      "validated_selected",
+      "reference_untuned",
+      "selection_unavailable"
+    ],
+    "completed_hybrid_requires": [
+      "two_components",
+      "twelve_finite_targets",
+      "lineage"
+    ],
+    "no_model_substitution": true,
+    "inventory_fields": [
+      "prophet_fitted",
+      "xgboost_fitted",
+      "validation_completed",
+      "evaluation_completed",
+      "forecast_completed",
+      "ranking_included",
+      "failure_or_unavailable_reasons"
+    ]
+  },
+  "ranking": {
+    "completed_compatible_hybrids_only": true,
+    "unevaluated_allowed_only_after_approval": true,
+    "total": "sum_twelve_unrounded_nonnegative_predictions",
+    "ties": "ascending_icd10_block",
+    "compatibility": [
+      "dataset_signature",
+      "protocol_version",
+      "model_version",
+      "batch",
+      "reference_origin",
+      "target_months",
+      "frozen_selection_protocol"
+    ],
+    "per_block_selected_settings_may_differ": true,
+    "top_five_minimum": 5,
+    "fewer_than_five": "show_available_ranking_top_five_unavailable",
+    "warnings": {
+      "unevaluated": "Accuracy not evaluated for this forecast; use with caution.",
+      "long_gap": "No evaluation at data leads 1–12; available evaluation uses a longer gap.",
+      "untuned": "Parameters were not selected by validation for this block."
+    },
+    "required_disclosures": [
+      "last_observed_month",
+      "actual_execution_time",
+      "reference_origin",
+      "target_window",
+      "history_age",
+      "bridge_length",
+      "data_relative_leads",
+      "evaluation_vs_future_lead_mismatch"
+    ]
+  },
+  "uncertainty": {
+    "point_only": true,
+    "calibrated_hybrid_intervals": false,
+    "confidence_or_coverage_claim": false
+  },
+  "reproducibility": {
+    "same_environment_seed_runs": 2,
+    "compare_statuses": "exact",
+    "rtol": 0.000001,
+    "atol": 1e-8,
+    "post_test_change_requires_new_exploratory_version": true
+  }
+}

@@ -1,6 +1,8 @@
 # Antipolo monthly ICD-10 consultation dashboard
 
-The finalized model family is **Prophet + XGBoost**. The application now executes a clearly labeled **provisional prototype** using the activated canonical dataset. Prophet is the base forecast and baseline comparator; XGBoost is the only residual learner. The supplied Chapter 3 finalization capture establishes the twelve-month horizon and MAE/RMSE/MASE metrics but explicitly leaves ten analytical decisions open. See the [Chapter 3 reconciliation](THESIS_READINESS.md) before implementing or describing final thesis results.
+The finalized model family is **Prophet + XGBoost**. The application now executes a clearly labeled **provisional prototype** using the activated canonical dataset. Prophet is the base forecast and baseline comparator; XGBoost is the only residual learner. The owner-supplied `BRPM_Chapter1-5.pdf` documents fitted residuals, block-specific training/validation/test periods in Table 9, twelve-month forecasts and MAE/RMSE/MASE. The [Chapter 3 reconciliation](THESIS_READINESS.md) identifies specific manuscript/code conflicts and missing details; it supersedes the earlier interpretation that all ten methodology subjects were undecided. Reconciliation does not constitute methodology approval.
+
+The owner has selected `TRACK-B-20261214-v1` for implementation preparation. The [preparation and approval record](THESIS_READINESS.md#track-b-selected-specification-and-preparation--14-december-2026) identifies the frozen configuration, seven-block partition checks and unexecuted candidate inventory. Researcher/adviser approval metadata is still required before operational replacement and experiments. Current operational settings remain provisional.
 
 ## Run
 
@@ -46,6 +48,10 @@ Without a cloud connection, local development uses `.monthly/state.sqlite3` (`MO
 The interim release targets **Render Free for the website, Supabase Free for persistence, and the owner's computer for the forecast worker**. AWS hosting is deferred to preserve credits; its prepared configuration remains available for the later move. On 1 December, all 313 local rows across 14 tables were copied and verified in Supabase, including existing accounts, datasets and saved results. The original SQLite source and recovery backups are preserved. The restricted runtime connection and application smoke checks pass. The Render website is live; public HTTPS health, login-page and anonymous access checks pass. Administrator navigation checks have passed; viewer timing and local-worker acceptance remain open. See [migration/deployment](docs/SUPABASE_MIGRATION.md) for dated results, the Render blueprint, private configuration and local worker commands. Final research settings can follow this clearly labeled provisional release. No separate Linux setup is required. Avoid divergent local and cloud writes after the snapshot.
 
 ## Verification and provenance
+
+The **13 December post-grading changes are local and not deployed**. See the [current reconciliation](THESIS_READINESS.md#post-grading-reconciliation--13-december-2026) for the official 51/100 baseline, criterion evidence and release gates. These changes add forecast explanations, an all-seven summary, metric interpretation, filterable data review and technical/non-technical reports.
+
+Two-factor authentication uses the approved PyOTP and cryptography dependencies. A separately generated private `MONTHLY_MFA_KEY` enables mandatory authenticator enrollment/verification for **every account**, with single-use recovery codes. It must differ from `MONTHLY_SECRET_KEY`; configuring it invalidates password-only sessions. Existing enrolled accounts fail closed if the encryption key is unavailable. The cloud schema upgrade, key backup and recovery procedure must be verified before rollout; see [MFA deployment preparation](docs/SUPABASE_MIGRATION.md#two-factor-rollout-preparation--13-december-2026). The key has not been configured or published by this reconciliation.
 
 Routine screenshots and performance output belong in ignored `.artifacts/`, not in commits. See [repository hygiene and safe cleanup](docs/REPOSITORY_HYGIENE.md).
 

@@ -195,7 +195,8 @@ def test_reports_and_notification_visibility(store, users):
     dataset = activate(store, admin)
     with pytest.raises(DataError): store.stage(admin, b'invalid', 'bad.csv')
     report = build_report(store, viewer, 'A15-A19')
-    assert report['block']['reported_month_count'] == 84 and report['forecast'] is None
+    assert report['block']['icd10_block'] == 'A15-A19' and report['forecast'] is None
+    assert 'reported_month_count' not in report['block']  # Detailed quality stays in the app.
     assert 'Chapter 3' in report['forecast_explanation']
     assert report['provenance']['source_database'].startswith('Field Health')
     csv = export_csv(report)

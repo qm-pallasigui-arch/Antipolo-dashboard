@@ -1,8 +1,13 @@
 # Current documentation
 
+**14 December 2026 — Track B selected for preparation:** the [frozen specification and approval record](../THESIS_READINESS.md#track-b-selected-specification-and-preparation--14-december-2026) records the owner's selection of v1, reproducible partition preparation and 714 unexecuted candidate outcomes. Researcher/adviser approval metadata remains pending. The active forecasting algorithm, source data and deployment remain unchanged.
+
+**13 December 2026 — post-grading work:** the [current reconciliation and readiness matrix](../THESIS_READINESS.md#post-grading-reconciliation--13-december-2026) supersedes older phase summaries for this sprint. Official grades remain frontend 20/40 and backend 31/60. Local changes and fresh verification are separate from the deployed release. Supabase staging acceptance and MFA key/recovery preparation remain open; no commit, push or deployment was made under this handoff.
+
 - [Setup and behavior](../README.md)
 - [Architecture](../ARCHITECTURE.md)
 - [Chapter 3 reconciliation and methodology readiness](../THESIS_READINESS.md)
+- [Chapter 3 manuscript-versus-code reconciliation, Table 9 audit and remaining approvals](../THESIS_READINESS.md#chapter-3-decision-report-for-researcheradviser-approval) — reconciled against the owner-supplied `BRPM_Chapter1-5.pdf`; supersedes the capture-only ten-pending interpretation.
 - [Data dictionary](MONTHLY_DATA_DICTIONARY.md)
 - [UI components](MONTHLY_UI_COMPONENTS.md)
 - [Supabase migration plan](SUPABASE_MIGRATION.md)

@@ -1,5 +1,17 @@
 # Thesis program-listing package
 
+## Current-source mode — 13 December 2026
+
+The original package and default generator below are historical. Do not reuse their October test counts or output fences as evidence for the current working tree. A separate mode now produces exact full application source and a SHA-256 manifest without embedding old test/model results:
+
+```powershell
+.venv/Scripts/python.exe docs/thesis-program-listings/build_listings.py --current-source-only --output .artifacts/post-grading-20261212/current-listings --audit-date 2026-12-13 --evidence .artifacts/post-grading-20261212/pytest-final.xml --evidence .artifacts/post-grading-20261212/pytest-edge.xml
+```
+
+Pass additional `--evidence` arguments only for actual current verification files. Each file gets its own hash; inclusion does not imply it passed or that it tests every listed function. The [current delivery report](../../.artifacts/post-grading-20261212/reconciliation.md) states the results and boundaries. Output remains under ignored `.artifacts/`, leaving the historical thesis package intact.
+
+## Historical package
+
 Read [AUDIT.md](AUDIT.md) first, then generate `PYTHON_CODE_LISTINGS.md` with [build_listings.py](build_listings.py) for the thesis appendix (see Reproduction below). The generated file is not included in this checkout. It contains 51 focused listings, each with the requested source, symbol, description, exact code, actual-output fence and final inventory. Model listings describe the current **provisional Prophet + XGBoost implementation**; they do not establish approved final methodology.
 
 Application code was reconciled to the all-seven modeling rule, and the source excerpts and verification evidence were regenerated. The source is the current working tree, including any pre-existing edits, not an assumed pristine checkout. Exact source spans and SHA-256 values are in [listing-manifest.json](listing-manifest.json).

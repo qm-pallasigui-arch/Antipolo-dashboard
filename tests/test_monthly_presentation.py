@@ -10,6 +10,58 @@ from dashboard.monthly.security import create_user
 from dashboard.monthly.views import notification_events, page_content
 
 
+def test_data_currency_uses_last_reported_month_including_zero():
+    from plotly.utils import PlotlyJSONEncoder
+    from dashboard.monthly.views import data_status
+    dataset = {'uploaded_at': '2026-12-10T01:00:00+00:00', 'observations': [
+        {'year': 2025, 'month_number': 12, 'consultation_count': None},
+        {'year': 2023, 'month_number': 1, 'consultation_count': 0},
+        {'year': 2022, 'month_number': 12, 'consultation_count': 8},
+    ]}
+    content = json.dumps(data_status(dataset, {'role': 'viewer'}), cls=PlotlyJSONEncoder)
+    assert 'January 2023' in content
+    assert 'December 2025' not in content
+    assert 'File uploaded' in content and '10 Dec 2026' in content
+    assert 'Selected group' in content and 'all groups' in content
+
+
+def test_equal_rounded_scores_do_not_imply_practical_improvement():
+    from plotly.utils import PlotlyJSONEncoder
+    from dashboard.monthly.views import performance_comparison
+    evaluation = {'status': 'completed', 'test_months': ['2025-01', '2025-02'],
+                  'actual': [0, 4], 'prophet_predictions': [0.0044, 4.0044],
+                  'hybrid_predictions': [0.0043, 4.0043], 'mae_improvement': 0.0001,
+                  'prophet': {'mae': 0.0044, 'rmse': 0.0044, 'mase': None},
+                  'hybrid': {'mae': 0.0043, 'rmse': 0.0043, 'mase': None}}
+    content = json.dumps(performance_comparison({'evaluation': evaluation}), cls=PlotlyJSONEncoder)
+    assert '2 evaluated observations' in content
+    assert 'round to the same number' in content
+    assert 'does not establish practical benefit' in content
+
+
+@pytest.mark.parametrize('summary_first', [True, False])
+def test_grouped_notification_keeps_final_outcome_and_warning(summary_first):
+    from types import SimpleNamespace
+    results = {
+        'block': ({'forecast_run_group_id': 'batch', 'icd10_block': 'A00-A09',
+                   'forecast_status': 'forecast_failed'}, False),
+        'ranking': ({'forecast_run_group_id': 'batch', 'rankings': [],
+                     'failed_blocks': ['A00-A09']}, True),
+    }
+    notices = [dict(id=1, type='forecast', title='Block failed', message='Failure',
+                    related_record_id='block', severity='warning', read_at=None),
+               dict(id=2, type='forecast', title='Ranking saved', message='Summary',
+                    related_record_id='ranking', severity='info', read_at='2026-12-10')]
+    if summary_first:
+        notices.reverse()
+    store = SimpleNamespace(notification_context=lambda visible: (results, {}))
+    events = notification_events(store, {}, notices, audience=notices)
+    assert len(events) == 1
+    assert events[0]['title'] == 'Forecast run: 0 completed, 1 failed'
+    assert events[0]['severity'] == 'warning'
+    assert events[0]['read_at'] is None
+
+
 def test_intervals_are_never_invented():
     values = [{'month': '2026-01', 'consultation_count': 10}]
     figure = trend_figure({'observations': []}, 'A00-A09', {'forecast_values': values})

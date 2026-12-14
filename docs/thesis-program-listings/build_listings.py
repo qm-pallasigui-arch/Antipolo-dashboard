@@ -4,6 +4,7 @@ Documentation tooling only; does not edit application code or application state.
 Run from the repository root after the commands documented in README.md.
 """
 import ast
+import argparse
 from collections import Counter
 import contextlib
 import hashlib
@@ -336,5 +337,46 @@ Source span: lines {item['start']}–{item['end']} of [{Path(item['path']).name}
     print(f'Wrote {len(listings)} exact-source listings and inventory.')
 
 
+def current_source_listings(output, audit_date, evidence):
+    """Current exact source, explicitly separate from the historical evidence package."""
+    from datetime import date
+    date.fromisoformat(audit_date)
+    output.mkdir(parents=True, exist_ok=True)
+    paths = [ROOT / 'app.py', *sorted((ROOT / 'dashboard').rglob('*.py'))]
+    paths = [path for path in paths if '__pycache__' not in path.parts]
+    manifest = {'audit_date': audit_date, 'timezone': 'Asia/Manila',
+                'git_head': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
+                'basis': 'Current working tree, including staged and unstaged changes; not final methodology approval',
+                'sources': [], 'evidence': []}
+    sections = ['# Current application program listings\n\n' + audit_date + ' (Asia/Manila).\n\n'
+                'Exact current working-tree source. Provisional methodology remains provisional. '
+                'These listings do not reuse historical test counts, source hashes or model-output fences. '
+                'The linked evidence files have their own scope and results; a source listing is not a successful test.\n\n']
+    for path in paths:
+        raw = path.read_bytes()
+        relative = path.relative_to(ROOT).as_posix()
+        source = raw.decode('utf-8-sig')
+        ast.parse(source)
+        manifest['sources'].append({'path': relative, 'sha256': hashlib.sha256(raw).hexdigest(), 'lines': len(source.splitlines())})
+        sections.append(f'## {relative}\n\n```python\n{source.rstrip()}\n```\n\n')
+    for path in evidence:
+        raw = path.read_bytes()
+        manifest['evidence'].append({'path': path.resolve().relative_to(ROOT).as_posix(), 'sha256': hashlib.sha256(raw).hexdigest()})
+    (output / 'PYTHON_CODE_LISTINGS.md').write_text(''.join(sections), encoding='utf-8')
+    (output / 'listing-manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    print(f'Wrote {len(paths)} current-source files with exact hashes; no historical results reused.')
+
+
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--current-source-only', action='store_true')
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--audit-date')
+    parser.add_argument('--evidence', type=Path, action='append', default=[])
+    args = parser.parse_args()
+    if args.current_source_only:
+        if not args.output or not args.audit_date:
+            parser.error('Current-source mode requires --output and --audit-date.')
+        current_source_listings(args.output, args.audit_date, args.evidence)
+    else:
+        main()
