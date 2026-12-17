@@ -14,6 +14,8 @@ Page headings/filters and definition text follow one reading column. Existing te
 
 Verification on 17 December: 88 targeted pytest tests passed, with one opt-in PostgreSQL test skipped. The full `tests/browser_monthly.py` regression passed with exit 0, including synthetic real-model execution, admin/viewer workflows, exports, keyboard checks, reduced motion, sampled contrast and layouts from 320px to 1920px; no browser errors were reported. A final wording clarification was followed by 16 passing interpretation/reference/transition tests (a subset, not additional coverage). Pyflakes and `git diff --check` passed, and the added reference link was checked. Evidence: [pytest log](../.artifacts/ui-refinement-pytest.log) and [browser log](../.artifacts/ui-refinement-browser-final.log). An initial sandbox run failed on temporary-directory permissions; verification used fresh isolated temporary stores outside that restriction. No production accounts/data, model settings or deployment were changed.
 
+The owner subsequently authorized publication on 17 December. Runtime commit `cdc6e14` is live on Render; fresh public endpoint, asset and login-browser checks passed. See the [deployment record](SUPABASE_MIGRATION.md#ui-refinement-release--17-december-2026) for exact scope and remaining hosted acceptance.
+
 Design Rationale: visual hierarchy distinguishes headings and results; Gestalt common region groups explanations and metrics; recognition over recall gives legends and reference values explicit labels; feedback provides one visible sign-in status. Open design questions: none; the owner selected reference values. Manual assistive-technology and physical-device acceptance remain separate.
 
 ## Post-grading presentation and enrollment — 13 December 2026
