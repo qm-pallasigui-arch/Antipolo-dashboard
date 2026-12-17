@@ -64,8 +64,6 @@ document.addEventListener('submit', function (event) {
   form.dataset.submitting = 'true';
   form.setAttribute('aria-busy', 'true');
   const button = form.querySelector('button[type=submit]');
-  button.dataset.originalLabel = button.textContent;
-  button.textContent = button.dataset.busyLabel;
   button.disabled = true;
   form.querySelector('[data-form-status]').textContent = button.dataset.busyLabel;
 });
@@ -75,7 +73,6 @@ window.addEventListener('pageshow', function () {
     delete form.dataset.submitting;
     form.removeAttribute('aria-busy');
     const button = form.querySelector('button[type=submit]');
-    if (button.dataset.originalLabel) button.textContent = button.dataset.originalLabel;
     button.disabled = false;
     form.querySelector('[data-form-status]').textContent = '';
   });

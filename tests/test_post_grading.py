@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from plotly.utils import PlotlyJSONEncoder
 
-from dashboard.monthly.charts import calendar_line, evaluation_figure
-from dashboard.monthly.interpretation import forecast_explanation, group_summary, metric_interpretation
+from dashboard.monthly.charts import calendar_line, evaluation_figure, trend_figure
+from dashboard.monthly.interpretation import forecast_explanation, group_summary, metric_interpretation, metric_reference
 from dashboard.monthly.reports import build_report, export_csv, export_html
 from dashboard.monthly.views import dataset_review
 from tests import test_monthly_system as acceptance
@@ -57,6 +57,35 @@ def test_explanation_does_not_compare_incomplete_history_or_old_success():
     assert 'No completed forecast' in forecast_explanation(dataset, 'A00-A09', run)
 
 
+def test_explanation_matches_selected_window_and_keeps_full_year_total():
+    dataset, run = explanation_fixture([1, 2, 3, 200, 5, 6, 7, 8, 9, 10, 11, 12])
+    text = forecast_explanation(dataset, 'A00-A09', run, horizon=3)
+    assert '2026-01 to 2026-03 (3 months shown)' in text
+    assert '6.0 estimated consultations' in text
+    assert 'highest is 3.0' in text and 'highest is 200' not in text
+    assert 'full twelve-month forecast totals 274.0' in text
+    assert 'same 3 calendar months one year earlier' in text
+
+
+@pytest.mark.parametrize('month,count,status,joined', [
+    (12, 0, 'observed_zero', True), (12, 9, 'observed', True),
+    (12, None, 'city_report_unavailable', False),
+    (12, None, 'outside_annual_top5', False), (11, 9, 'observed', False)])
+def test_forecast_transition_only_joins_adjacent_known_observations(month, count, status, joined):
+    dataset = {'observations': [dict(year=2025, month_number=month, consultation_count=count,
+                                   observation_status=status, icd10_block='A00-A09')]}
+    forecast = {'forecast_values': [dict(month='2026-01', consultation_count=4)]}
+    before = copy.deepcopy((dataset, forecast))
+    figure = trend_figure(dataset, 'A00-A09', forecast)
+    joins = [trace for trace in figure.data if trace.name == 'Observed-to-forecast transition']
+    assert bool(joins) is joined
+    if joined:
+        assert list(joins[0].x) == ['2025-12-01', '2026-01-01']
+        assert list(joins[0].y) == [count, 4]
+        assert joins[0].showlegend is False and joins[0].hoverinfo == 'skip'
+    assert (dataset, forecast) == before
+
+
 def test_calendar_lines_keep_zero_connect_adjacent_and_break_omitted_months():
     dates, counts = calendar_line(['2025-04', '2025-01', '2025-02'], [2, 0, 3])
     assert dates == ['2025-01-01', '2025-02-01', '2025-03-01', '2025-04-01']
@@ -87,6 +116,16 @@ def test_metric_reference_requires_positive_finite_scale(scale, valid):
     assert 'universal good/poor cutoff' in text and 'average 5.0' in text
     if valid:
         assert 'not a direct held-out naive-model comparison' in text
+    assert ('Below 1' in metric_reference(run, 'mase')) is valid
+
+
+def test_metric_reference_uses_saved_baseline_including_zero_without_grading():
+    run = dict(evaluation=dict(status='completed', prophet=dict(mae=0, rmse=2.5)))
+    assert 'Prophet MAE = 0' in metric_reference(run, 'mae')
+    assert 'Prophet RMSE = 2.50' in metric_reference(run, 'rmse')
+    assert 'No approved good/acceptable/poor cutoffs' in metric_reference(run, 'mae')
+    run['evaluation']['status'] = 'unavailable'
+    assert 'Unavailable' in metric_reference(run, 'mae')
 
 
 def test_quality_summary_has_zero_and_unknown_counts_without_mutating_dataset(store, users):

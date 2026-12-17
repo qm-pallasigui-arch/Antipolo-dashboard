@@ -255,7 +255,7 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
 .m-shell #m-menu-toggle,.m-shell #m-menu-close{display:none}
 .m-shell .m-skip-link{position:fixed;top:var(--space-2);left:var(--space-2);transform:translateY(-200%);z-index:100;background:var(--m-surface);padding:var(--space-3)}
 .m-shell .m-skip-link:focus{transform:none}
-.m-shell .m-page-header{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,40%);gap:var(--space-4);align-items:start;margin-bottom:var(--space-4)}
+.m-shell .m-page-header{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4);align-items:start;margin-bottom:var(--space-4)}
 .m-shell .m-page-heading{padding:0;margin:0;border:0}
 .monthly-app .m-page-heading h1{font-size:22px;letter-spacing:normal;margin:0 0 var(--space-2)}
 .m-shell .m-page-controls{min-width:0}
@@ -297,6 +297,15 @@ body:has(.monthly-app){margin:0;background:#f3f6fa}
 .monthly-app .m-panel--featured>.m-section-heading{margin:calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-3);padding:var(--space-4);border-radius:7px 7px 0 0}
 .monthly-app .m-panel--featured>.m-section-heading .m-panel-heading-text>:is(h1,h2,h3){font-size:16px}
 .m-shell .m-panel p{max-width:75ch}
+/* One reading flow, with the existing teal palette identifying section hierarchy. */
+.monthly-app dl>div{grid-template-columns:minmax(0,1fr);gap:var(--space-1)}
+.monthly-app .m-panel:not(.m-panel--featured)>.m-section-heading{background:var(--m-soft);padding:var(--space-3);border-bottom:0}
+.monthly-app .m-panel-heading-text>:is(h1,h2,h3){color:var(--m-teal)}
+.m-shell .m-kpi-strip .m-metric{background:var(--m-soft)}
+.m-shell .m-performance-summary .m-metric-label{font-weight:600;color:var(--m-teal)}
+.monthly-app .m-data-table th{background:var(--m-soft)}
+.monthly-app .m-forecast-reading{background:var(--m-soft);padding:var(--space-3);margin-bottom:var(--space-3)}
+.monthly-app .m-forecast-reading h4{margin-top:0;color:var(--m-teal)}
 .m-shell main,.m-shell #m-content,.m-shell .js-plotly-plot{min-width:0;max-width:100%}
 .m-shell .m-auth{margin:0 auto var(--space-4)}
 .m-shell .m-account-heading{margin-bottom:var(--space-4)}

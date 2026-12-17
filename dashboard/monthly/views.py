@@ -14,7 +14,7 @@ from .forecast import METHOD_PENDING
 from .forecasting.config import RANKING_SCOPE
 from .navigation import PUBLIC_NOTICE
 from .repositories.ranking_repository import RankingRepository
-from .interpretation import forecast_explanation, group_summary, metric_interpretation
+from .interpretation import forecast_explanation, group_summary, metric_interpretation, metric_reference
 
 DESCRIPTIONS = {
     'Dashboard': 'A clear view of monthly consultations, reporting coverage and model outcomes.',
@@ -235,7 +235,9 @@ def _page_content(store, user, page, dataset, code, horizon=12, notification_sta
         return [section('Saved forecast · active dataset', [
             html.P(f'Forecast period: {forecast["forecast_values"][0]["month"]} to {forecast["forecast_values"][-1]["month"]} · showing {horizon} months'),
             trend_chart(dataset, code, shown, focus_forecast=history_window != 'full'),
-            html.P(forecast_explanation(dataset, code, forecast), id='m-forecast-explanation'),
+            html.Div([html.H4('What this graph shows'),
+                *[html.P(part) for part in forecast_explanation(dataset, code, forecast, horizon=horizon).split('\n\n')]],
+                id='m-forecast-explanation', className='m-forecast-reading'),
             html.P('Prediction intervals are not available for this model run. The line shows point estimates only.', className='m-muted')
                 if not has_intervals(values) else html.P('The shaded band shows the prediction interval supplied with this run.'),
             chart_controls(horizon, history_window),
@@ -322,11 +324,11 @@ def performance_comparison(forecast, observations=()):
             html.P(f'Evaluation period: {months[0]} to {months[-1]} · {len(months)} evaluated observations.' if months else 'Evaluation period unavailable.'),
             message(result + f' MAE improvement from correction: {format_number(improvement, "mae_improvement")} consultations.'),
             *([html.P('The displayed MAE values round to the same number. The difference uses unrounded values and does not establish practical benefit.', className='m-muted')] if rounded_equal and improvement != 0 else []),
-            metric_grid([metric_card(label, format_number(scores.get(key), key), detail) for label, key, detail in [
-                ('Mean absolute error', 'mae', 'MAE: average absolute error in consultations; lower is better.'),
-                ('Root mean squared error', 'rmse', 'RMSE: error in consultations, with greater weight on large misses.'),
-                ('Scaled absolute error', 'mase', 'MASE: error relative to a training-data reference scale.')]
-                if scores.get(key) is not None]),
+            metric_grid([metric_card(label, format_number(scores.get(key), key),
+                [detail, html.Br(), html.Strong('Reference values: '), metric_reference(forecast, key)]) for label, key, detail in [
+                ('Mean absolute error (MAE)', 'mae', 'Average absolute error in consultations; lower is better.'),
+                ('Root mean squared error (RMSE)', 'rmse', 'Error in consultations, with greater weight on large misses.'),
+                ('Mean absolute scaled error (MASE)', 'mase', 'Error relative to a training-data reference scale.')]]),
             *([html.P('MASE is unavailable because the training-data reference scale is undefined.', className='m-muted')] if scores.get('mase') is None else [])],
             className='m-panel m-kpi-strip m-performance-summary'),
             html.Div([section('Observed consultations and held-out predictions', [dcc.Graph(figure=figure, responsive=True, config={'displaylogo': False})],

@@ -240,7 +240,9 @@ def main():
                 # Hold navigation after the real submit handler to inspect its pending state.
                 page.evaluate("document.addEventListener('submit', e => e.preventDefault(), {once:true})")
                 page.get_by_role('button', name='Sign in', exact=True).click()
-                expect(page.get_by_role('button', name='Signing in…')).to_be_disabled()
+                expect(page.get_by_role('button', name='Sign in', exact=True)).to_be_disabled()
+                expect(page.get_by_text('Signing in…', exact=True)).to_have_count(1)
+                expect(page.locator('[data-form-status]')).to_have_text('Signing in…')
                 expect(page.locator('[data-busy-form]')).to_have_attribute('aria-busy', 'true')
                 page.screenshot(path=str(EVIDENCE / 'monthly-login-submitting.png'), full_page=True)
                 assert page.locator('[data-busy-form]').evaluate("e => !e.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true}))")
@@ -481,12 +483,16 @@ def main():
                 page.keyboard.press('ArrowRight')
                 expect(page.locator('#m-content')).to_contain_text('showing 6 months')
                 expect(forecast_table.locator('tbody tr')).to_have_count(6)
+                expect(page.locator('#m-forecast-explanation')).to_contain_text('(6 months shown)')
                 page.locator('#m-horizon').get_by_text('3 months', exact=True).click()
                 expect(page.locator('#m-content')).to_contain_text('Prediction intervals are not available')
                 with store.connect() as db:
                     assert db.execute('SELECT count(*) FROM forecast_values').fetchone()[0] == 24
                 page.screenshot(path=str(EVIDENCE / 'monthly-prototype-forecast.png'), full_page=True)
-                expect(page.locator('#m-forecast-explanation')).to_contain_text('12 months')
+                expect(page.locator('#m-forecast-explanation')).to_contain_text('(3 months shown)')
+                expect(page.locator('#m-forecast-explanation')).to_contain_text('full twelve-month forecast totals')
+                measure_text(page.locator('#m-forecast-explanation h4'), 'Forecast explanation heading on teal surface')
+                measure_text(page.locator('#m-forecast-explanation p').first, 'Forecast explanation text on teal surface')
                 expect(page.locator('#m-forecast-explanation')).to_contain_text('not an outbreak prediction')
                 expect(page.locator('#m-all-groups tbody tr')).to_have_count(7)
                 navigate('Dashboard')
@@ -577,6 +583,12 @@ def main():
                 # Text can be present while dcc.Loading still hides the panels.
                 expect(page.locator('#m-performance-chart')).to_be_visible()
                 expect(page.locator('#m-performance-comparison')).to_be_visible()
+                expect(page.locator('.m-metric-label').filter(has_text='Mean absolute error (MAE)')).to_be_visible()
+                expect(page.locator('.m-metric-label').filter(has_text='Root mean squared error (RMSE)')).to_be_visible()
+                expect(page.locator('.m-metric-label').filter(has_text='Mean absolute scaled error (MASE)')).to_be_visible()
+                expect(page.locator('.m-performance-summary')).to_contain_text('Reference values:')
+                expect(page.locator('.m-performance-summary')).to_contain_text('Prophet MAE =')
+                measure_text(page.locator('.m-performance-summary .m-metric-label').first, 'Metric heading on teal surface')
                 chart_box = page.locator('#m-performance-chart').bounding_box()
                 comparison_box = page.locator('#m-performance-comparison').bounding_box()
                 assert comparison_box['y'] >= chart_box['y'] + chart_box['height']
