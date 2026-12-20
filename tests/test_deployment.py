@@ -1,5 +1,6 @@
 """Release preflight must fail safely and packages must exclude private state."""
 import json
+from pathlib import Path
 import zipfile
 
 import pytest
@@ -81,6 +82,7 @@ def test_database_probe_is_read_only_and_requires_schema_privileges(monkeypatch,
 def test_source_package_excludes_credentials_data_and_archives(tmp_path):
     for name in ('Dockerfile', '.dockerignore', 'app.py', 'requirements.txt', 'requirements-forecast.txt',
                  'dashboard/monthly/ui.py', 'dashboard/assets/monthly.css', 'dashboard/assets/monthly-ui.js',
+                 'dashboard/monthly/forecasting/track_b_v1.json',
                  '.env', '.aws/credentials', '.monthly/state.sqlite3', 'source.csv', 'archive/old.py',
                  'dashboard/.env', 'dashboard/__pycache__/cache.pyc'):
         path = tmp_path / name
@@ -93,13 +95,14 @@ def test_source_package_excludes_credentials_data_and_archives(tmp_path):
     (path.parent / 'unused.otf').write_bytes(b'excluded font')
     output = tmp_path / 'release.zip'
     result = package(tmp_path, output)
-    assert result['runtime_files'] == 8 + len(FONT_ASSETS)
+    assert result['runtime_files'] == 9 + len(FONT_ASSETS)
     with zipfile.ZipFile(output) as archive:
         assert set(archive.namelist()) == {'Dockerfile', '.dockerignore', 'app.py', 'requirements.txt',
             'requirements-forecast.txt', 'dashboard/monthly/ui.py', 'dashboard/assets/monthly.css',
-            'dashboard/assets/monthly-ui.js', 'release-manifest.json'} | {
+            'dashboard/assets/monthly-ui.js', 'dashboard/monthly/forecasting/track_b_v1.json',
+            'release-manifest.json'} | {
                 'dashboard/assets/fonts/' + name for name in FONT_ASSETS}
-        assert len(json.loads(archive.read('release-manifest.json'))) == 8 + len(FONT_ASSETS)
+        assert len(json.loads(archive.read('release-manifest.json'))) == 9 + len(FONT_ASSETS)
     with pytest.raises(FileExistsError):
         package(tmp_path, output)
 
@@ -109,17 +112,17 @@ def test_source_package_excludes_credentials_data_and_archives(tmp_path):
     (buildspec.parent / '.env').write_text('PRIVATE_SECRET=must-not-be-packaged', encoding='utf-8')
     cloud_output = tmp_path / 'cloud-build.zip'
     cloud = package(tmp_path, cloud_output, include_codebuild=True)
-    assert cloud['runtime_files'] == 9 + len(FONT_ASSETS)
+    assert cloud['runtime_files'] == 10 + len(FONT_ASSETS)
     with zipfile.ZipFile(cloud_output) as archive:
         assert 'deploy/buildspec.yml' in archive.namelist()
         assert 'deploy/.env' not in archive.namelist()
         assert archive.read('deploy/buildspec.yml') == buildspec.read_bytes()
-        assert len(json.loads(archive.read('release-manifest.json'))) == 9 + len(FONT_ASSETS)
+        assert len(json.loads(archive.read('release-manifest.json'))) == 10 + len(FONT_ASSETS)
 
     (tmp_path / 'render.yaml').write_text('services: []\n', encoding='utf-8')
     render_output = tmp_path / 'render-build.zip'
     render = package(tmp_path, render_output, include_render=True)
-    assert render['runtime_files'] == 9 + len(FONT_ASSETS)
+    assert render['runtime_files'] == 10 + len(FONT_ASSETS)
     with zipfile.ZipFile(render_output) as archive:
         assert 'render.yaml' in archive.namelist()
         assert 'deploy/.env' not in archive.namelist()
@@ -177,3 +180,13 @@ def test_web_runtime_replaces_process_with_explicit_arguments(monkeypatch):
     assert calls == [(web_runtime.sys.executable,
                       [web_runtime.sys.executable, '-m', 'gunicorn', 'app:server', '--bind',
                        '0.0.0.0:12345', '--workers', '1', '--threads', '2', '--timeout', '120'])]
+
+
+def test_source_package_includes_track_b_specification(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    name = "dashboard/monthly/forecasting/track_b_v1.json"
+    output = tmp_path / "track-b-release.zip"
+    package(root, output)
+    with zipfile.ZipFile(output) as archive:
+        assert archive.read(name) == (root / name).read_bytes()
+        assert name in json.loads(archive.read("release-manifest.json"))

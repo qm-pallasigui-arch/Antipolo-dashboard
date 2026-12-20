@@ -15,6 +15,8 @@ def release_files(root):
     files = [root / name for name in ('Dockerfile', '.dockerignore', 'app.py', 'requirements.txt', 'requirements-forecast.txt')]
     files.extend(path for path in (root / 'dashboard').rglob('*')
                  if path.is_file() and path.suffix in ('.py', '.css', '.js') and '__pycache__' not in path.parts)
+    # The frozen Track B specification is required runtime configuration.
+    files.append(root / 'dashboard' / 'monthly' / 'forecasting' / 'track_b_v1.json')
     # Include only the selected interface fonts and their author's usage note.
     files.extend(root / 'dashboard' / 'assets' / 'fonts' / name for name in FONT_ASSETS)
     for path in files:
