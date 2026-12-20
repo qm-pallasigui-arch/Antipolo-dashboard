@@ -23,6 +23,10 @@ The cleaner checks paths, refuses tracked files and linked directories, and remo
 
 Review `git diff --cached --name-only` before committing. `.gitignore` prevents new files from being added by default; it does not untrack files already committed or shrink Git history. Removing old committed binaries from history is a separate coordinated task, not routine cleanup. Never use an unrestricted `git clean -fdx`: it can delete the environment, local database and secrets.
 
+## Interpreting dated review evidence
+
+At the time of this review, source commit `dc5d719` contained 323 tracked files, before this cleanup branch. The 17 December runtime release is `cdc6e14`; see [current release status](README.md). File counts, release comparisons and test results in the dated review below describe 7 December only and do not certify the current checkout.
+
 ## Repository review - 7 December 2026
 
 The working tree contains 298 tracked files, about 48 MiB of file contents (excluding Git history and ignored local files). All tracked files are present. Most size comes from research evidence, reports and reconciliation material; it is not the deployable application size. The 48 runtime/configuration files in the latest Render release manifest match this working tree. The history archive passes its CRC check and all 288 manifest hashes. No files were deleted or moved during this review.
