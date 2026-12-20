@@ -39,3 +39,14 @@ evidence/ui-initial-desktop.png
 evidence/provisional-browser/jobs/
 evidence/forecast-progress-browser/jobs/
 evidence/forecast-progress-browser/research/
+
+# Private tooling and explicitly selected untracked test scratch directories.
+/.aws/
+/.codex/
+/.agents/
+Thumbs.db
+/evidence/loading-pytest-tmp/
+/evidence/methodology-audit-tmp-20261016/
+/evidence/ux-tests/
+/evidence/ux-verified/
+/evidence/week53-zero-pytest-20261014/

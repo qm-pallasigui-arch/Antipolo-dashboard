@@ -49,7 +49,7 @@ The interim release targets **Render Free for the website, Supabase Free for per
 
 ## Verification and provenance
 
-The **13 December post-grading changes are local and not deployed**. See the [current reconciliation](THESIS_READINESS.md#post-grading-reconciliation--13-december-2026) for the official 51/100 baseline, criterion evidence and release gates. These changes add forecast explanations, an all-seven summary, metric interpretation, filterable data review and technical/non-technical reports.
+The post-grading interface changes are included in the **17 December runtime release (`cdc6e14`)**. The source commit at the time of this review was `dc5d719`; research approval and methodology gates remain separate from publication. See the [current reconciliation](THESIS_READINESS.md#post-grading-reconciliation--13-december-2026) for the official 51/100 baseline, criterion evidence and release gates. These changes add forecast explanations, an all-seven summary, metric interpretation, filterable data review and technical/non-technical reports.
 
 Two-factor authentication uses the approved PyOTP and cryptography dependencies. A separately generated private `MONTHLY_MFA_KEY` enables mandatory authenticator enrollment/verification for **every account**, with single-use recovery codes. It must differ from `MONTHLY_SECRET_KEY`; configuring it invalidates password-only sessions. Existing enrolled accounts fail closed if the encryption key is unavailable. The cloud schema upgrade, key backup and recovery procedure must be verified before rollout; see [MFA deployment preparation](docs/SUPABASE_MIGRATION.md#two-factor-rollout-preparation--13-december-2026). The key has not been configured or published by this reconciliation.
 
