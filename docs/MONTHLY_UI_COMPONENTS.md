@@ -2,6 +2,30 @@
 
 The monthly application uses a navy text-only sidebar, a light top bar, teal accents and shared panel headers, adapted to the monthly ICD-10 study. Source/data semantics and authorization remain service concerns.
 
+## Sign-in and interface consistency — 2 January 2027
+
+Interview coverage reuses the established administrator/viewer tasks, primary actions, existing content and states, desktop/mobile layouts, keyboard and assistive-technology needs, and shared components. No material design questions remain. The existing navy/teal tokens, panel headers, account shell and report controls are reused.
+
+The submit button now changes to its action-specific pending label (such as "Signing in…") and remains disabled during submission. The live status is visually clipped but stays available to assistive technology, leaving one visible progress indicator. Returning through browser history restores the original button label. Active navigation uses teal and an underline; page/account headings use a soft-teal region; section headings and report options use teal accents. Colors retain consistent roles without a new palette. Forecast calculations, data gaps and model settings are unchanged.
+
+The full browser flow exposed a worker race: the supervisor could observe a terminal batch and stop its process before the final ranking notification was saved. The ranking, notification and terminal batch state now commit together. Two regression cases check visibility from a separate connection and rollback when notification insertion fails.
+
+Fresh browser verification passed, covering administrator/viewer workflows, synthetic model execution, notifications, exports, keyboard focus, reduced motion and layouts from 320px to 1920px. The separate MFA browser regression also passed. Eleven sampled text contrast checks measured at least 4.86:1; the active navigation's white/teal pair measures 5.52:1. Pyflakes passed on 78 application/test/tool files. The first browser attempt caught the notification race; intermediate new-test failures came from lock/schema mistakes in the test assertions and were corrected. Evidence: [browser log](../.artifacts/ui-consistency-20270102/browser2/check.log), [MFA log](../.artifacts/ui-consistency-20270102/mfa/check.log), and [atomic notification tests](../.artifacts/ui-consistency-20270102/pytest-atomic2/check.log).
+
+The final full pytest run passed **203 tests, with 13 skipped** and seven existing Dash DataTable deprecation warnings; see the [final pytest log](../.artifacts/ui-consistency-20270102/pytest-final/check.log). The resumed live service returned HTTP 200 from `/healthz`; its public login was inspected without submitting credentials. These changes remain local and are not deployed. Authenticated production workflows, PostgreSQL concurrency and manual screen-reader/physical-device acceptance were not verified by these checks.
+
+Design Rationale: feedback provides one visible pending indicator; visual hierarchy distinguishes page context from section detail; Gestalt common region groups related content; Nielsen's system-status principle keeps the final forecast summary consistent with saved results. Open design questions: none.
+
+## Local finalization verification — 1 January 2027
+
+The owner requested finalization of the existing UI work while deferring the broader gaps. At source commit `e56a97f`, the repository cleanup is merged and the requested sign-in feedback, sentence-case metric headings and reference values, window-specific forecast explanations, grouped legends, adjacent observation-to-forecast transition, single-column sections and navy/teal accents are already implemented. Fresh checks found no new UI defect requiring a runtime change. Existing components, styles and chart helpers are retained.
+
+Fresh local verification: **201 pytest tests passed, 13 skipped**, with seven existing Dash DataTable deprecation warnings. The full `tests/browser_monthly.py` regression exited successfully with no browser errors, covering administrator/viewer workflows, sign-in feedback, exports, keyboard behavior, reduced motion, sampled contrast and layouts from 320px to 1920px. The isolated synthetic forecast exercise retained 24 values from two successful groups and five expected missing-history failures; it does not certify a seven-success production forecast. Pyflakes passed on the explicit 78 tracked Python files in `app.py`, `dashboard/`, `tests/` and `tools/`. No Python/model processes or test server listener remained after verification.
+
+The locally prepared Render release ZIP contains **59 verified manifest entries**, including the Track B specification. Entry names and SHA-256 hashes match the saved `origin/deploy/render-free-20261202` manifest exactly. No live service was contacted or redeployed. Evidence: [pytest log](../.artifacts/ui-finalization/pytest/check.log), [browser log](../.artifacts/ui-finalization/browser/check.log) and [package comparison](../.artifacts/ui-finalization/package-check.json). These ignored artifacts may not accompany a clone.
+
+This closes the local verification of the requested presentation work. Research approvals, cloud acceptance, MFA rollout, separate repository-audit gaps and manual assistive-technology/physical-device acceptance remain deferred; this is not final methodology approval or full accessibility certification. Design Rationale: visual hierarchy identifies results and actions; recognition over recall makes metric references and chart meanings explicit; feedback provides one sign-in status. Open design questions: none.
+
 ## Sign-in and chart interpretation refinements — 17 December 2026
 
 The owner requested a single sign-in progress indicator, clearer metric names and interpretation, graph-specific forecast explanations, grouped legends, an unambiguous observed/forecast boundary, one-column text and stronger use of the existing palette. The established administrator/viewer tasks, primary actions, data, loading/error/empty states, mobile support and accessibility requirements were reused. No new dependencies, palette values or forecasting methodology were introduced.

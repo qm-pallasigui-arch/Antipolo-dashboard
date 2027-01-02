@@ -167,6 +167,9 @@ class ForecastService:
         ranking['model_statuses'] = statuses
         if failures:
             ranking['warnings'].append('Some block forecasts failed; this ranking is incomplete.')
-        RankingRepository(self.store).save(ranking, batch=batch, finish_batch=True)
-        self.store.notify('forecast', 'Prototype projected rankings prepared', f'{len(results)} valid blocks ranked. {PROTOTYPE_NOTICE}', 'Forecasting', record_id=ranking['ranking_run_id'])
+        RankingRepository(self.store).save(ranking, batch=batch, finish_batch=True, notification={
+            'kind': 'forecast', 'title': 'Prototype projected rankings prepared',
+            'message': f'{len(results)} valid blocks ranked. {PROTOTYPE_NOTICE}',
+            'module': 'Forecasting', 'record_id': ranking['ranking_run_id'],
+        })
         return ranking

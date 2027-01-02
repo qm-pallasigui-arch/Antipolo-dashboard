@@ -132,6 +132,44 @@ def test_progress_partial_failures_and_old_rankings(store, users):
     assert 'Last observed month: 2025-12' in report
 
 
+@pytest.mark.parametrize('notification_fails', [False, True])
+def test_final_notification_commits_with_ranking_and_terminal_batch(store, users, monkeypatch, notification_fails):
+    dataset = activate(store, users[0])
+    batches = BatchRepository(store)
+    batch = batches.claim(dataset['dataset_signature'])
+    original_notify = store.notify
+    final_notifications = []
+
+    def notify(kind, title, message, module, **kwargs):
+        if title == 'Prototype projected rankings prepared':
+            assert kwargs.get('db') is not None
+            # A supervisor using a separate connection must still see a running batch.
+            saved = store.select('SELECT payload FROM forecast_batches WHERE id=?', (batch['id'],), one=True)
+            assert json.loads(saved[0])['status'] == 'running'
+            assert not store.select('SELECT id FROM rankings')
+            final_notifications.append(kwargs['record_id'])
+            original_notify(kind, title, message, module, **kwargs)
+            if notification_fails:
+                raise RuntimeError('Synthetic notification failure')
+            return
+        return original_notify(kind, title, message, module, **kwargs)
+
+    monkeypatch.setattr(store, 'notify', notify)
+    service = ForecastService(store, HybridModel(workflow))
+    if notification_fails:
+        with pytest.raises(RuntimeError, match='Synthetic notification failure'):
+            service._run_all(users[0], batch)
+        assert batches.get(batch['id'])['status'] == 'running'
+        assert not store.select('SELECT id FROM rankings')
+        assert not store.select('SELECT id FROM notifications WHERE related_record_id=?', (final_notifications[0],))
+    else:
+        ranking = service._run_all(users[0], batch)
+        assert batches.get(batch['id'])['status'] == 'partial'
+        assert len(store.select('SELECT id FROM rankings')) == 1
+        assert len(store.select('SELECT id FROM notifications WHERE related_record_id=?', (ranking['ranking_run_id'],))) == 1
+    assert len(final_notifications) == 1
+
+
 def test_deadline_recovery_even_with_fresh_heartbeat(store, users):
     dataset = activate(store, users[0])
     repo = BatchRepository(store)

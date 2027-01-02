@@ -182,7 +182,8 @@ def main():
                     expect(active).to_have_attribute('aria-current', 'page')
                     expect(page.locator('[aria-current=page]')).to_have_count(1)
                     if name != 'Notifications':
-                        assert active.evaluate('e => getComputedStyle(e).textDecorationLine') == 'none'
+                        assert active.evaluate('e => getComputedStyle(e).textDecorationLine') == 'underline'
+                        assert active.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(19, 117, 111)'
                     if page.viewport_size['width'] >= 1200:
                         idle = page.locator('.m-sidebar-link:not([aria-current])').first
                         idle.hover()
@@ -240,13 +241,16 @@ def main():
                 # Hold navigation after the real submit handler to inspect its pending state.
                 page.evaluate("document.addEventListener('submit', e => e.preventDefault(), {once:true})")
                 page.get_by_role('button', name='Sign in', exact=True).click()
-                expect(page.get_by_role('button', name='Sign in', exact=True)).to_be_disabled()
-                expect(page.get_by_text('Signing in…', exact=True)).to_have_count(1)
+                expect(page.get_by_role('button', name='Signing in…', exact=True)).to_be_disabled()
+                expect(page.get_by_role('button', name='Sign in', exact=True)).to_have_count(0)
                 expect(page.locator('[data-form-status]')).to_have_text('Signing in…')
+                assert page.locator('[data-form-status]').evaluate("e => getComputedStyle(e).clipPath") == 'inset(50%)'
                 expect(page.locator('[data-busy-form]')).to_have_attribute('aria-busy', 'true')
                 page.screenshot(path=str(EVIDENCE / 'monthly-login-submitting.png'), full_page=True)
                 assert page.locator('[data-busy-form]').evaluate("e => !e.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true}))")
                 page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+                expect(page.get_by_role('button', name='Sign in', exact=True)).to_be_enabled()
+                expect(page.locator('[data-form-status]')).to_be_empty()
                 page.get_by_role('button', name='Sign in', exact=True).click()
                 expect(page.locator('#m-content')).to_contain_text('No monthly dataset is active')
                 page.locator('#m-notifications-link').focus()

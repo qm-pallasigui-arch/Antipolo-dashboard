@@ -5,7 +5,7 @@ class RankingRepository:
     def __init__(self, store):
         self.store = store
 
-    def save(self, ranking, batch=None, *, finish_batch=False):
+    def save(self, ranking, batch=None, *, finish_batch=False, notification=None):
         with self.store.connect() as db:
             if batch is not None:
                 from .batch_repository import BatchRepository
@@ -13,6 +13,9 @@ class RankingRepository:
                 BatchRepository(self.store).check(db, batch, require_dataset=True)
             db.execute('INSERT INTO rankings(id,signature,payload,created_at) VALUES (?,?,?,?)',
                        (ranking['ranking_run_id'], ranking['dataset_signature'], json.dumps(ranking, allow_nan=False), ranking['generated_at']))
+            if notification is not None:
+                # The supervisor may stop the worker as soon as the batch is terminal.
+                self.store.notify(**notification, db=db)
             if finish_batch:
                 # Publishing a ranking and closing its batch must be atomic with cancellation.
                 import time
